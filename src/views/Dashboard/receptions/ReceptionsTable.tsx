@@ -36,6 +36,7 @@ import TransferDetailsModal from '@/views/Dashboard/central-warehouse/TransferDe
 import LabelBatchDialog from '@/components/labels/LabelBatchDialog'
 import DateRangeFilter, { emptyRange, hasRange, rangeParams } from '@/components/filters/DateRangeFilter'
 import type { DateRange } from '@/components/filters/DateRangeFilter'
+import TransferSearchField, { transferSearchParams } from '@/components/filters/TransferSearchField'
 import PrintFormatButton from '@/components/PrintFormatButton'
 import { isBluetoothAvailable } from '@/utils/bluetoothPrinter'
 import { printReceptionReceipt, printReceptionReceiptBluetooth } from '@/utils/receptionReceipt'
@@ -100,6 +101,9 @@ const ReceptionsTable = ({ kind }: { kind: Kind }) => {
   const [details, setDetails] = useState<BranchTransfer | null>(null)
   const [rango, setRango] = useState<DateRange>(emptyRange)
 
+  // Numero de traslado: mientras hay uno, el estado y las fechas no se mandan
+  const [search, setSearch] = useState('')
+
   // Solo lo que esta sucursal pidio, separado de lo que la central manda por su
   // cuenta. No aplica a los pedidos entre sucursales: ninguno es reposicion
   const [soloReposiciones, setSoloReposiciones] = useState(false)
@@ -113,9 +117,13 @@ const ReceptionsTable = ({ kind }: { kind: Kind }) => {
     limit: pageSize,
     direction: 'incoming',
     type: settings.type,
-    status,
-    ...(kind === 'central' && soloReposiciones ? { replenishment: true } : {}),
-    ...rangeParams(rango)
+    ...(search
+      ? transferSearchParams(search)
+      : {
+          status,
+          ...(kind === 'central' && soloReposiciones ? { replenishment: true } : {}),
+          ...rangeParams(rango)
+        })
   })
 
   // pending-count suma envios y pedidos en toReceive: se cuenta solo el tipo de esta tabla
@@ -123,6 +131,10 @@ const ReceptionsTable = ({ kind }: { kind: Kind }) => {
 
   const transfers = data?.data || []
   const total = data?.meta?.total || 0
+
+  // Las columnas y acciones dependen del estado. Buscando por numero no se
+  // filtra por estado: se usa el del traslado encontrado (es uno solo)
+  const viewStatus = (search && transfers[0] ? transfers[0].status : status) as IncomingStatus
 
   const handleCancel = async () => {
     if (!toCancel) return
@@ -143,7 +155,7 @@ const ReceptionsTable = ({ kind }: { kind: Kind }) => {
 
   // Las etiquetas son de la mercaderia, asi que solo valen para lo que manda la
   // central: un pedido entre sucursales va para un cliente y ya tiene la suya
-  const puedeEtiquetar = kind === 'central' && (status === 'in_transit' || status === 'received')
+  const puedeEtiquetar = kind === 'central' && (viewStatus === 'in_transit' || viewStatus === 'received')
 
   // El comprobante de recepcion se arma al recibir, dentro del modal. Una vez
   // recibido se puede volver a sacar desde el traslado: trae lo contado
@@ -176,9 +188,9 @@ const ReceptionsTable = ({ kind }: { kind: Kind }) => {
     pending_dispatch: 'No hay pedidos esperando que los envíen',
     pending_payment: 'No hay pedidos esperando el pago',
     not_found: 'Ningún pedido quedó sin conseguir'
-  }[status]
+  }[viewStatus]
 
-  const isRequested = status === 'pending_dispatch' || status === 'pending_payment'
+  const isRequested = viewStatus === 'pending_dispatch' || viewStatus === 'pending_payment'
 
   return (
     <>
@@ -194,12 +206,21 @@ const ReceptionsTable = ({ kind }: { kind: Kind }) => {
         />
 
         <Box className='flex flex-wrap items-center justify-end gap-4 px-6 pb-4'>
+          <TransferSearchField
+            value={search}
+            onChange={valor => {
+              setSearch(valor)
+              setPage(1)
+            }}
+          />
+
           {kind === 'central' && (
             <Tooltip title='Los que salieron porque esta sucursal los pidió' arrow>
               <FormControlLabel
                 control={
                   <Switch
                     checked={soloReposiciones}
+                    disabled={!!search}
                     onChange={e => {
                       setSoloReposiciones(e.target.checked)
                       setPage(1)
@@ -213,6 +234,7 @@ const ReceptionsTable = ({ kind }: { kind: Kind }) => {
 
           <DateRangeFilter
             value={rango}
+            disabled={!!search}
             onChange={valor => {
               setRango(valor)
               setPage(1)
@@ -223,6 +245,7 @@ const ReceptionsTable = ({ kind }: { kind: Kind }) => {
             select
             label='Estado'
             value={status}
+            disabled={!!search}
             onChange={e => {
               setStatus(e.target.value as IncomingStatus)
               setPage(1)
@@ -237,7 +260,7 @@ const ReceptionsTable = ({ kind }: { kind: Kind }) => {
           </CustomTextField>
         </Box>
 
-        {status === 'pending_payment' && (
+        {viewStatus === 'pending_payment' && (
           <Box sx={{ px: 6, pb: 4 }}>
             <Alert severity='info'>
               Pedidos con QR que el cliente todavía no pagó. La prenda está apartada solo hasta que venza el QR.
@@ -245,7 +268,7 @@ const ReceptionsTable = ({ kind }: { kind: Kind }) => {
           </Box>
         )}
 
-        {status === 'not_found' && (
+        {viewStatus === 'not_found' && (
           <Box sx={{ px: 6, pb: 4 }}>
             <Alert severity='warning'>
               La otra sucursal no tenía estas prendas. Informe al cliente que su pedido no pudo completarse.
@@ -268,7 +291,11 @@ const ReceptionsTable = ({ kind }: { kind: Kind }) => {
         ) : transfers.length === 0 ? (
           <Box sx={{ p: 8, textAlign: 'center' }}>
             <Typography color='text.secondary'>
-              {hasRange(rango) ? 'No hay nada en ese rango de fechas' : emptyMessage}
+              {search
+                ? `No hay ningún traslado #${search} hacia esta sucursal`
+                : hasRange(rango)
+                  ? 'No hay nada en ese rango de fechas'
+                  : emptyMessage}
             </Typography>
           </Box>
         ) : (
@@ -278,7 +305,7 @@ const ReceptionsTable = ({ kind }: { kind: Kind }) => {
                 <tr>
                   <th>{kind === 'central' ? 'Envío' : 'Pedido'}</th>
                   <th>Viene de</th>
-                  <th>{status === 'received' ? 'Lo recibió' : isRequested ? 'Lo pidió' : 'Lo envió'}</th>
+                  <th>{viewStatus === 'received' ? 'Lo recibió' : isRequested ? 'Lo pidió' : 'Lo envió'}</th>
                   <th>Acciones</th>
                 </tr>
               </thead>
@@ -287,7 +314,7 @@ const ReceptionsTable = ({ kind }: { kind: Kind }) => {
                   const units = transferUnits(transfer)
 
                   const actor =
-                    status === 'received'
+                    viewStatus === 'received'
                       ? { at: transfer.receivedAt, by: transfer.receivedBy }
                       : isRequested
                         ? { at: transfer.requestedAt, by: transfer.requestedBy }
@@ -321,7 +348,7 @@ const ReceptionsTable = ({ kind }: { kind: Kind }) => {
                         {/* Primero la accion de la fila y despues los iconos:
                             el boton es lo que el cajero viene a hacer */}
                         <Box className='flex flex-wrap items-center gap-1'>
-                          {status === 'in_transit' && (
+                          {viewStatus === 'in_transit' && (
                             <Button
                               variant='contained'
                               size='small'
@@ -332,13 +359,13 @@ const ReceptionsTable = ({ kind }: { kind: Kind }) => {
                             </Button>
                           )}
 
-                          {status === 'pending_dispatch' && (
+                          {viewStatus === 'pending_dispatch' && (
                             <Button size='small' color='secondary' onClick={() => setToCancel(transfer)}>
                               Anular
                             </Button>
                           )}
 
-                          {status === 'pending_payment' && (
+                          {viewStatus === 'pending_payment' && (
                             <Button
                               size='small'
                               variant='tonal'
@@ -357,7 +384,7 @@ const ReceptionsTable = ({ kind }: { kind: Kind }) => {
 
                           {/* Reimprimir el comprobante de lo que se conto: el
                               papel se pierde y es el respaldo contra la central */}
-                          {kind === 'central' && status === 'received' && (
+                          {kind === 'central' && viewStatus === 'received' && (
                             <>
                               <PrintFormatButton
                                 mode='icon'
@@ -388,12 +415,12 @@ const ReceptionsTable = ({ kind }: { kind: Kind }) => {
                           )}
                         </Box>
 
-                        {status === 'not_found' && (
+                        {viewStatus === 'not_found' && (
                           <Typography variant='body2' color='text.secondary'>
                             {transfer.notFoundNote || 'Sin detalle'}
                           </Typography>
                         )}
-                        {status === 'received' && (
+                        {viewStatus === 'received' && (
                           <Typography variant='body2' color='text.secondary'>
                             {transfer.receiveNote || '—'}
                           </Typography>

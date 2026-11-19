@@ -20,6 +20,7 @@ import FormControlLabel from '@mui/material/FormControlLabel'
 import Tooltip from '@mui/material/Tooltip'
 
 import CustomTextField from '@core/components/mui/TextField'
+import TransferSearchField, { transferSearchParams } from '@/components/filters/TransferSearchField'
 import tableStyles from '@core/styles/table.module.css'
 import { useBranchContext } from '@/contexts/BranchContext'
 import { useDeclareBranchScope } from '@/contexts/BranchScopeContext'
@@ -54,6 +55,9 @@ const AdminRequestsTable = () => {
   const [status, setStatus] = useState<BranchTransferStatus | 'all'>('all')
   const [todasLasSucursales, setTodasLasSucursales] = useState(true)
   const [onlyReview, setOnlyReview] = useState(false)
+
+  // Numero de pedido: mientras hay uno, los demas filtros no se mandan
+  const [search, setSearch] = useState('')
   const [details, setDetails] = useState<BranchTransfer | null>(null)
   const [action, setAction] = useState<{ kind: ActionKind; transfer: BranchTransfer } | null>(null)
   const [snackbar, setSnackbar] = useState<{ message: string; severity: 'success' | 'error' } | null>(null)
@@ -67,11 +71,15 @@ const AdminRequestsTable = () => {
     page,
     limit: pageSize,
     type: 'branch_request',
-    ...(status !== 'all' && { status }),
+    ...(search
+      ? transferSearchParams(search)
+      : {
+          ...(status !== 'all' && { status }),
 
-    // Con una sucursal salen los pedidos donde es origen o destino
-    ...(!todasLasSucursales && selectedBranchId ? { branchId: selectedBranchId } : {}),
-    ...(onlyReview && { discrepancyStatus: 'pending_review' as const })
+          // Con una sucursal salen los pedidos donde es origen o destino
+          ...(!todasLasSucursales && selectedBranchId ? { branchId: selectedBranchId } : {}),
+          ...(onlyReview && { discrepancyStatus: 'pending_review' as const })
+        })
   })
 
   const transfers = data?.data || []
@@ -102,10 +110,19 @@ const AdminRequestsTable = () => {
         />
 
         <Box className='flex flex-wrap items-center justify-end gap-4 px-6 pb-4'>
+          <TransferSearchField
+            value={search}
+            onChange={valor => {
+              setSearch(valor)
+              setPage(1)
+            }}
+          />
+
           <FormControlLabel
             control={
               <Switch
                 checked={onlyReview}
+                disabled={!!search}
                 onChange={e => {
                   setOnlyReview(e.target.checked)
                   setPage(1)
@@ -122,6 +139,7 @@ const AdminRequestsTable = () => {
             control={
               <Switch
                 checked={todasLasSucursales}
+                disabled={!!search}
                 onChange={e => {
                   setTodasLasSucursales(e.target.checked)
                   setPage(1)
@@ -141,6 +159,7 @@ const AdminRequestsTable = () => {
             select
             label='Estado'
             value={status}
+            disabled={!!search}
             onChange={e => {
               setStatus(e.target.value as BranchTransferStatus | 'all')
               setPage(1)
@@ -191,7 +210,9 @@ const AdminRequestsTable = () => {
         ) : transfers.length === 0 ? (
           <Box sx={{ p: 8, textAlign: 'center' }}>
             <Typography color='text.secondary'>
-              {onlyReview ? 'No hay pedidos con faltantes por revisar' : 'No hay pedidos con esos filtros'}
+              {search
+                ? `No hay ningún pedido entre sucursales #${search}`
+                : onlyReview ? 'No hay pedidos con faltantes por revisar' : 'No hay pedidos con esos filtros'}
             </Typography>
           </Box>
         ) : (

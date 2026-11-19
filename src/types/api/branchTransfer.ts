@@ -262,6 +262,9 @@ export interface BranchTransferListParams {
   // Solo ADMIN/SUPERVISOR; acepta la bodega central
   branchId?: number
 
+  // Numero EXACTO del traslado ("33" o "#33"). Cualquier otro texto devuelve la lista vacia
+  search?: string
+
   // Rango de fechas, `YYYY-MM-DD`. Estan en el Swagger pero no en los md: no
   // esta dicho sobre que fecha filtran ni si `to` incluye ese dia
   from?: string

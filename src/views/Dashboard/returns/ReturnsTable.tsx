@@ -15,6 +15,7 @@ import Tooltip from '@mui/material/Tooltip'
 import TablePagination from '@mui/material/TablePagination'
 
 import tableStyles from '@core/styles/table.module.css'
+import TransferSearchField, { transferSearchParams } from '@/components/filters/TransferSearchField'
 import { useBranchTransfers } from '@/hooks/useBranchTransfers'
 import { canDo, transferUnits } from '@/views/Dashboard/central-warehouse/transfers'
 import { prendas } from '@/views/Dashboard/central-warehouse/units'
@@ -54,6 +55,7 @@ const ReturnsTable = ({ kind, showMessage }: Props) => {
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
   const [toReceive, setToReceive] = useState<BranchTransfer | null>(null)
+  const [search, setSearch] = useState('')
   const [action, setAction] = useState<{ kind: ActionKind; transfer: BranchTransfer } | null>(null)
 
   const settings = config[kind]
@@ -62,7 +64,8 @@ const ReturnsTable = ({ kind, showMessage }: Props) => {
     page,
     limit: pageSize,
     type: 'central_return',
-    ...(settings.onlyInTransit && { status: 'in_transit' })
+    ...(settings.onlyInTransit && { status: 'in_transit' }),
+    ...transferSearchParams(search)
   })
 
   const transfers = data?.data || []
@@ -71,6 +74,16 @@ const ReturnsTable = ({ kind, showMessage }: Props) => {
     <>
       <Card>
         <CardHeader title={settings.title} subheader={settings.subheader} />
+
+        <Box className='flex flex-wrap items-center justify-end gap-4 px-6 pb-4'>
+          <TransferSearchField
+            value={search}
+            onChange={valor => {
+              setSearch(valor)
+              setPage(1)
+            }}
+          />
+        </Box>
 
         <Divider />
 
@@ -86,7 +99,9 @@ const ReturnsTable = ({ kind, showMessage }: Props) => {
           </Box>
         ) : transfers.length === 0 ? (
           <Box sx={{ p: 8, textAlign: 'center' }}>
-            <Typography color='text.secondary'>{settings.empty}</Typography>
+            <Typography color='text.secondary'>
+              {search ? `No hay ninguna devolución #${search} en esta lista` : settings.empty}
+            </Typography>
           </Box>
         ) : (
           <div className='overflow-x-auto'>

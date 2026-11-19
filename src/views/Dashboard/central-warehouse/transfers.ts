@@ -66,15 +66,23 @@ export const labelRowsOf = (transfer: BranchTransfer, cantidadPorDefecto = 0): L
     .filter(row => row.quantity > 0)
 
 // El remito del envio: lo que salio de la bodega. Vive aca porque lo imprimen
-// Envios y el historial de reposiciones, y tienen que sacar el mismo papel
+// Envios y el historial de reposiciones, y tienen que sacar el mismo papel.
+//
+// Solo lo que va en la caja: en una reposicion la central puede dejar lineas en
+// 0 ("las L no habia") y en el papel confundirian al que cuenta en destino.
+// En una reposicion notFoundNote es la nota de la central para la tienda (doc
+// 15 §1.4): va en el remito para que sepan por que no llego algo
 export const dispatchNoteOf = (transfer: BranchTransfer): DispatchNote => ({
   transferId: transfer.id,
   destination: transfer.destinationBranch?.name || 'la sucursal',
   dispatchedBy: transfer.dispatchedBy?.name || 'Bodega Central',
-  lines: transfer.items.map(item => ({
-    label: itemLabel(item),
-    quantity: item.dispatchedQuantity ?? item.quantity ?? 0
-  }))
+  lines: transfer.items
+    .map(item => ({
+      label: itemLabel(item),
+      quantity: item.dispatchedQuantity ?? item.quantity ?? 0
+    }))
+    .filter(line => line.quantity > 0),
+  ...(transfer.replenishment && transfer.notFoundNote ? { note: transfer.notFoundNote } : {})
 })
 
 export const itemLabel = (item: BranchTransferItem) => {

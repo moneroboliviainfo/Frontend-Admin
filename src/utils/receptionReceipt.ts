@@ -276,6 +276,9 @@ export type DispatchNote = {
   destination: string
   dispatchedBy: string
   lines: { label: string; quantity: number }[]
+
+  // Nota de la central para la tienda (reposiciones: "Las L no había")
+  note?: string
 }
 
 export const generateDispatchHTML = (note: DispatchNote): string => {
@@ -353,6 +356,7 @@ export const generateDispatchHTML = (note: DispatchNote): string => {
       }
 
       .total { display: flex; justify-content: space-between; font-size: 12px; margin-top: 2px; }
+      .nota { font-size: 11px; font-weight: normal; margin-top: 4px; }
       .pie { text-align: center; font-size: 9px; font-weight: normal; margin-top: 6px; }
     </style>
   </head>
@@ -376,6 +380,8 @@ export const generateDispatchHTML = (note: DispatchNote): string => {
     <div class="sep"></div>
 
     <div class="total"><span>TOTAL</span><span>${total}</span></div>
+
+    ${note.note ? `<div class="nota">Obs: ${note.note}</div>` : ''}
 
     <div class="pie">Acompaña la mercadería. Se firma al recibir, en destino.</div>
   </body>
@@ -422,6 +428,11 @@ export const printDispatchNoteBluetooth = async (note: DispatchNote): Promise<vo
 
   await writeToprinter(ESC_POS.LINE_SEPARATOR)
   await printLine(row('TOTAL', String(total)))
+
+  if (note.note) {
+    await writeToprinter(ESC_POS.LINE_SEPARATOR)
+    await printLine(`Obs: ${note.note}`)
+  }
 
   // Sin firmas: se firma al recibir, del otro lado
   await writeToprinter(ESC_POS.FEED_3_LINES)

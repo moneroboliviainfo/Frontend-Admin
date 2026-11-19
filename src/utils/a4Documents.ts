@@ -267,6 +267,15 @@ export const generateDispatchA4HTML = (note: DispatchNote): string => {
       </tfoot>
     </table>
 
+    ${
+      note.note
+        ? `<div class="nota">
+      <div class="rotulo">Observaciones de la central</div>
+      ${esc(note.note)}
+    </div>`
+        : ''
+    }
+
     <div class="pie">Acompaña la mercadería. Se firma al recibir, en destino.</div>
     `
   )

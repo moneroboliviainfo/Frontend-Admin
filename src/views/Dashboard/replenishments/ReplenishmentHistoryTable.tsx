@@ -27,6 +27,7 @@ import { printDispatchNote, printDispatchNoteBluetooth } from '@/utils/reception
 import { printDispatchNoteA4 } from '@/utils/a4Documents'
 import DateRangeFilter, { emptyRange, rangeParams } from '@/components/filters/DateRangeFilter'
 import type { DateRange } from '@/components/filters/DateRangeFilter'
+import TransferSearchField, { transferSearchParams } from '@/components/filters/TransferSearchField'
 import tableStyles from '@core/styles/table.module.css'
 import { useBranchContext } from '@/contexts/BranchContext'
 import { useDeclareBranchScope } from '@/contexts/BranchScopeContext'
@@ -63,6 +64,9 @@ const ReplenishmentHistoryTable = ({ isCentral }: { isCentral: boolean }) => {
   const [todasLasSucursales, setTodasLasSucursales] = useState(true)
   const [rango, setRango] = useState<DateRange>(emptyRange)
 
+  // Numero de reposicion: mientras hay uno, los demas filtros no se mandan
+  const [search, setSearch] = useState('')
+
   // Reposicion cuyas etiquetas se imprimen en lote
   const [labelsOf, setLabelsOf] = useState<BranchTransfer | null>(null)
   const [details, setDetails] = useState<BranchTransfer | null>(null)
@@ -93,9 +97,13 @@ const ReplenishmentHistoryTable = ({ isCentral }: { isCentral: boolean }) => {
     page,
     limit: pageSize,
     replenishment: true,
-    ...(status !== 'all' && { status }),
-    ...(isCentral && !todasLasSucursales && selectedBranchId ? { branchId: selectedBranchId } : {}),
-    ...rangeParams(rango)
+    ...(search
+      ? transferSearchParams(search)
+      : {
+          ...(status !== 'all' && { status }),
+          ...(isCentral && !todasLasSucursales && selectedBranchId ? { branchId: selectedBranchId } : {}),
+          ...rangeParams(rango)
+        })
   })
 
   const transfers = data?.data || []
@@ -114,6 +122,14 @@ const ReplenishmentHistoryTable = ({ isCentral }: { isCentral: boolean }) => {
         />
 
         <Box className='flex flex-wrap items-center justify-end gap-4 px-6 pb-4'>
+          <TransferSearchField
+            value={search}
+            onChange={valor => {
+              setSearch(valor)
+              setPage(1)
+            }}
+          />
+
           {isCentral && (
             <>
           {/* Por defecto se ven todas; al apagarlo manda la sucursal del
@@ -123,6 +139,7 @@ const ReplenishmentHistoryTable = ({ isCentral }: { isCentral: boolean }) => {
             control={
               <Switch
                 checked={todasLasSucursales}
+                disabled={!!search}
                 onChange={e => {
                   setTodasLasSucursales(e.target.checked)
                   setPage(1)
@@ -142,6 +159,7 @@ const ReplenishmentHistoryTable = ({ isCentral }: { isCentral: boolean }) => {
 
           <DateRangeFilter
             value={rango}
+            disabled={!!search}
             onChange={valor => {
               setRango(valor)
               setPage(1)
@@ -152,6 +170,7 @@ const ReplenishmentHistoryTable = ({ isCentral }: { isCentral: boolean }) => {
             select
             label='Estado'
             value={status}
+            disabled={!!search}
             onChange={e => {
               setStatus(e.target.value as BranchTransferStatus | 'all')
               setPage(1)
@@ -181,7 +200,9 @@ const ReplenishmentHistoryTable = ({ isCentral }: { isCentral: boolean }) => {
           </Box>
         ) : transfers.length === 0 ? (
           <Box sx={{ p: 8, textAlign: 'center' }}>
-            <Typography color='text.secondary'>No hay reposiciones con esos filtros</Typography>
+            <Typography color='text.secondary'>
+              {search ? `No hay ninguna reposición #${search}` : 'No hay reposiciones con esos filtros'}
+            </Typography>
           </Box>
         ) : (
           <div className='overflow-x-auto'>

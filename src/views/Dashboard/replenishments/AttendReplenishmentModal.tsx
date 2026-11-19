@@ -23,7 +23,9 @@ import { useAttendReplenishment, useBranchTransfer } from '@/hooks/useBranchTran
 import { useAddStock } from '@/hooks/useVariants'
 import { variantService } from '@/services/variantService'
 import type { VariantSize } from '@/types/api/variants'
-import { itemLabel } from '@/views/Dashboard/central-warehouse/transfers'
+import { useAuthContext } from '@/contexts/AuthContext'
+import type { DispatchNote } from '@/utils/receptionReceipt'
+import { dispatchNoteOf, itemLabel } from '@/views/Dashboard/central-warehouse/transfers'
 import { prendas } from '@/views/Dashboard/central-warehouse/units'
 import StockStatusCell from '@/views/Dashboard/central-warehouse/StockStatusCell'
 
@@ -31,11 +33,15 @@ type Props = {
   transferId: number | null
   onClose: () => void
   showMessage: (message: string, severity: 'success' | 'error') => void
+
+  // Se llama solo si salio mercaderia (no en un rechazo), con el remito listo
+  onDispatched?: (note: DispatchNote) => void
 }
 
-const AttendReplenishmentModal = ({ transferId, onClose, showMessage }: Props) => {
+const AttendReplenishmentModal = ({ transferId, onClose, showMessage, onDispatched }: Props) => {
   const [quantities, setQuantities] = useState<Record<number, number>>({})
   const [note, setNote] = useState('')
+  const { user } = useAuthContext()
 
   const attend = useAttendReplenishment()
 
@@ -120,7 +126,7 @@ const AttendReplenishmentModal = ({ transferId, onClose, showMessage }: Props) =
     if (!transfer) return
 
     try {
-      await attend.mutateAsync({
+      const result = await attend.mutateAsync({
         transferId: transfer.id,
         data: {
           // Hay que mandar todas las lineas, cada una con su cantidad
@@ -128,6 +134,25 @@ const AttendReplenishmentModal = ({ transferId, onClose, showMessage }: Props) =
           ...(note.trim() && { note: note.trim() })
         }
       })
+
+      // Salio mercaderia: se ofrece el remito, igual que al enviar desde Bodega
+      // Central. Se arma con lo que devolvio el back (lo registrado); si la
+      // respuesta no trae las prendas, con lo que se acaba de mandar
+      if (!isRejection && onDispatched) {
+        const fromBack = result?.items?.some(item => item.variant) ? dispatchNoteOf(result) : null
+
+        onDispatched(
+          fromBack ?? {
+            transferId: transfer.id,
+            destination: transfer.destinationBranch?.name || 'la sucursal',
+            dispatchedBy: result?.dispatchedBy?.name || user?.name || 'Bodega Central',
+            lines: items
+              .map(item => ({ label: itemLabel(item), quantity: quantities[item.id] || 0 }))
+              .filter(line => line.quantity > 0),
+            ...(note.trim() && { note: note.trim() })
+          }
+        )
+      }
 
       showMessage(
         isRejection

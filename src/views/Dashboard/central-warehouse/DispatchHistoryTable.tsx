@@ -24,6 +24,7 @@ import Tooltip from '@mui/material/Tooltip'
 import CustomTextField from '@core/components/mui/TextField'
 import DateRangeFilter, { emptyRange, hasRange, rangeParams } from '@/components/filters/DateRangeFilter'
 import type { DateRange } from '@/components/filters/DateRangeFilter'
+import TransferSearchField, { transferSearchParams } from '@/components/filters/TransferSearchField'
 import tableStyles from '@core/styles/table.module.css'
 import TransferActionsModal from './TransferActionsModal'
 import { isBluetoothAvailable } from '@/utils/bluetoothPrinter'
@@ -72,6 +73,9 @@ const DispatchHistoryTable = () => {
 
   const [rango, setRango] = useState<DateRange>(emptyRange)
 
+  // Numero de traslado: mientras hay uno, los demas filtros no se mandan
+  const [search, setSearch] = useState('')
+
   // El contador de faltantes es de todas las sucursales, y esta es la vista de
   // la bodega: arranca mostrando todo lo que salio de ella
   const [showAll, setShowAll] = useState(true)
@@ -107,13 +111,17 @@ const DispatchHistoryTable = () => {
 
       // Los pedidos entre tiendas no pasan por la bodega: viven en Pedidos entre sucursales
       type: 'central_dispatch',
-      status,
-      ...(soloFaltantes ? { discrepancyStatus: 'pending_review' as const } : {}),
+      ...(search
+        ? transferSearchParams(search)
+        : {
+            status,
+            ...(soloFaltantes ? { discrepancyStatus: 'pending_review' as const } : {}),
 
-      // Omitido = reposiciones y envios propios juntos. Mandar `false` seria
-      // "sin reposiciones", que no es lo que pide el switch apagado
-      ...(soloReposiciones ? { replenishment: true } : {}),
-      ...rangeParams(rango)
+            // Omitido = reposiciones y envios propios juntos. Mandar `false` seria
+            // "sin reposiciones", que no es lo que pide el switch apagado
+            ...(soloReposiciones ? { replenishment: true } : {}),
+            ...rangeParams(rango)
+          })
     },
     !!warehouse?.id
   )
@@ -173,6 +181,14 @@ const DispatchHistoryTable = () => {
         />
 
         <Box className='flex flex-wrap items-center justify-end gap-4 px-6 pb-4'>
+          <TransferSearchField
+            value={search}
+            onChange={valor => {
+              setSearch(valor)
+              setPage(1)
+            }}
+          />
+
           <FormControlLabel
             control={
               <Switch
@@ -191,6 +207,7 @@ const DispatchHistoryTable = () => {
               control={
                 <Switch
                   checked={soloFaltantes}
+                  disabled={!!search}
                   onChange={e => {
                     setSoloFaltantes(e.target.checked)
 
@@ -211,6 +228,7 @@ const DispatchHistoryTable = () => {
               control={
                 <Switch
                   checked={soloReposiciones}
+                  disabled={!!search}
                   onChange={e => {
                     setSoloReposiciones(e.target.checked)
                     setPage(1)
@@ -223,6 +241,7 @@ const DispatchHistoryTable = () => {
 
           <DateRangeFilter
             value={rango}
+            disabled={!!search}
             onChange={valor => {
               setRango(valor)
               setPage(1)
@@ -233,8 +252,8 @@ const DispatchHistoryTable = () => {
             select
             label='Estado'
             value={status}
-            disabled={soloFaltantes}
-            helperText={soloFaltantes ? 'Los faltantes se revisan ya recibidos' : undefined}
+            disabled={soloFaltantes || !!search}
+            helperText={soloFaltantes && !search ? 'Los faltantes se revisan ya recibidos' : undefined}
             onChange={e => {
               setStatus(e.target.value as DispatchStatus)
               setPage(1)
@@ -284,7 +303,9 @@ const DispatchHistoryTable = () => {
         ) : transfers.length === 0 ? (
           <Box sx={{ p: 8, textAlign: 'center' }}>
             <Typography color='text.secondary'>
-              {hasRange(rango)
+              {search
+                ? `No hay ningún envío de la bodega con el número #${search}`
+                : hasRange(rango)
                 ? 'No hay envíos en ese rango de fechas'
                 : soloFaltantes
                 ? 'No hay envíos con faltantes sin revisar'

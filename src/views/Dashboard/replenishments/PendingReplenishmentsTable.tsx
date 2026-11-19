@@ -19,6 +19,7 @@ import IconButton from '@mui/material/IconButton'
 import Tooltip from '@mui/material/Tooltip'
 
 import tableStyles from '@core/styles/table.module.css'
+import TransferSearchField, { transferSearchParams } from '@/components/filters/TransferSearchField'
 import LabelBatchDialog from '@/components/labels/LabelBatchDialog'
 import { useBranchContext } from '@/contexts/BranchContext'
 import { useDeclareBranchScope } from '@/contexts/BranchScopeContext'
@@ -27,6 +28,8 @@ import type { BranchTransfer } from '@/types/api/branchTransfer'
 import TransferActionsModal from '@/views/Dashboard/central-warehouse/TransferActionsModal'
 import { canDo, labelRowsOf } from '@/views/Dashboard/central-warehouse/transfers'
 import { variantes } from '@/views/Dashboard/central-warehouse/units'
+import DispatchCreatedModal from '@/views/Dashboard/central-warehouse/DispatchCreatedModal'
+import type { DispatchNote } from '@/utils/receptionReceipt'
 import AttendReplenishmentModal from './AttendReplenishmentModal'
 
 const formatDate = (value: string | null) => (value ? new Date(value).toLocaleString('es-BO') : '—')
@@ -36,7 +39,13 @@ const PendingReplenishmentsTable = () => {
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
   const [todasLasSucursales, setTodasLasSucursales] = useState(true)
+
+  // Numero de reposicion, dentro de las que esperan (pending_dispatch es el alcance de esta tabla)
+  const [search, setSearch] = useState('')
   const [attendId, setAttendId] = useState<number | null>(null)
+
+  // Remito de la reposicion recien atendida
+  const [dispatchNote, setDispatchNote] = useState<DispatchNote | null>(null)
   const [toCancel, setToCancel] = useState<BranchTransfer | null>(null)
 
   // Reposicion cuyas etiquetas se imprimen en lote. Aca todavia no hay
@@ -55,7 +64,11 @@ const PendingReplenishmentsTable = () => {
     limit: pageSize,
     replenishment: true,
     status: 'pending_dispatch',
-    ...(!todasLasSucursales && selectedBranchId ? { branchId: selectedBranchId } : {})
+    ...(search
+      ? transferSearchParams(search)
+      : !todasLasSucursales && selectedBranchId
+        ? { branchId: selectedBranchId }
+        : {})
   })
 
   const transfers = data?.data || []
@@ -72,6 +85,14 @@ const PendingReplenishmentsTable = () => {
         />
 
         <Box className='flex flex-wrap items-center justify-end gap-4 px-6 pb-4'>
+          <TransferSearchField
+            value={search}
+            onChange={valor => {
+              setSearch(valor)
+              setPage(1)
+            }}
+          />
+
           {/* Por defecto se ven todas; al apagarlo manda la sucursal del
               selector de la navbar, que es el estado global de la app */}
           <FormControlLabel
@@ -79,6 +100,7 @@ const PendingReplenishmentsTable = () => {
             control={
               <Switch
                 checked={todasLasSucursales}
+                disabled={!!search}
                 onChange={e => {
                   setTodasLasSucursales(e.target.checked)
                   setPage(1)
@@ -109,7 +131,11 @@ const PendingReplenishmentsTable = () => {
           </Box>
         ) : transfers.length === 0 ? (
           <Box sx={{ p: 8, textAlign: 'center' }}>
-            <Typography color='text.secondary'>Ninguna tienda está esperando reposición</Typography>
+            <Typography color='text.secondary'>
+              {search
+                ? `La reposición #${search} no está esperando a la central (búsquela en el historial)`
+                : 'Ninguna tienda está esperando reposición'}
+            </Typography>
           </Box>
         ) : (
           <div className='overflow-x-auto'>
@@ -215,7 +241,15 @@ const PendingReplenishmentsTable = () => {
         />
       )}
 
-      <AttendReplenishmentModal transferId={attendId} onClose={() => setAttendId(null)} showMessage={showMessage} />
+      <AttendReplenishmentModal
+        transferId={attendId}
+        onClose={() => setAttendId(null)}
+        showMessage={showMessage}
+        onDispatched={setDispatchNote}
+      />
+
+      {/* El mismo de Bodega Central: remito en rollo u hoja, o por Bluetooth */}
+      <DispatchCreatedModal note={dispatchNote} onClose={() => setDispatchNote(null)} />
 
       {/* Para rechazar se atiende con todo en 0; anular es para cuando ya no corresponde */}
       <TransferActionsModal
