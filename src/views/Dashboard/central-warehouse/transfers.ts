@@ -1,3 +1,5 @@
+import type { LabelBatchRow } from '@/components/labels/LabelBatchDialog'
+import type { DispatchNote } from '@/utils/receptionReceipt'
 import type {
   BranchTransfer,
   BranchTransferItem,
@@ -28,6 +30,52 @@ export const itemUnits = (item: BranchTransferItem) => item.dispatchedQuantity ?
 
 export const transferUnits = (transfer: BranchTransfer) =>
   transfer.items.reduce((sum, item) => sum + itemUnits(item), 0)
+
+// Las etiquetas de las prendas de un traslado, para imprimirlas en lote con el
+// mismo dialogo que Productos → Variantes.
+//
+// La cantidad sugerida es lo que hay de verdad: lo RECIBIDO si ya se recibio
+// (si salieron 5 y llegaron 4, hay 4 prendas que etiquetar), y lo despachado
+// mientras va en camino.
+//
+// Los items de un traslado no traen `sku`, asi que en la etiqueta esa linea
+// cae al id de la variante. El QR es el mismo: codifica ese id, no el sku.
+// `cantidadPorDefecto` es para una reposicion que la central todavia no atendio:
+// la tienda pide la variante SIN cantidad (la decide la central), asi que no hay
+// nada que sugerir y se arranca en esa cantidad para poder editarla a mano
+export const labelRowsOf = (transfer: BranchTransfer, cantidadPorDefecto = 0): LabelBatchRow[] =>
+  transfer.items
+    .map(item => {
+      const decidida = item.receivedQuantity ?? itemUnits(item)
+      const cantidad = decidida || cantidadPorDefecto
+
+      return {
+        variantId: item.variantId,
+        productName: item.variant?.productColor?.product?.name || 'Producto',
+        colorName: item.variant?.productColor?.color?.name || '',
+        colorCode: item.variant?.productColor?.color?.code,
+        sizeName: item.variant?.size?.name || '',
+        quantity: cantidad,
+        hint: !decidida
+          ? 'pedida sin cantidad'
+          : item.receivedQuantity != null
+            ? `${cantidad} recibidas`
+            : `${cantidad} en el envío`
+      }
+    })
+    .filter(row => row.quantity > 0)
+
+// El remito del envio: lo que salio de la bodega. Vive aca porque lo imprimen
+// Envios y el historial de reposiciones, y tienen que sacar el mismo papel
+export const dispatchNoteOf = (transfer: BranchTransfer): DispatchNote => ({
+  transferId: transfer.id,
+  destination: transfer.destinationBranch?.name || 'la sucursal',
+  dispatchedBy: transfer.dispatchedBy?.name || 'Bodega Central',
+  lines: transfer.items.map(item => ({
+    label: itemLabel(item),
+    quantity: item.dispatchedQuantity ?? item.quantity ?? 0
+  }))
+})
 
 export const itemLabel = (item: BranchTransferItem) => {
   const productColor = item.variant?.productColor

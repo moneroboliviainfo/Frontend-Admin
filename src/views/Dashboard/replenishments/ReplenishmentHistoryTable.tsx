@@ -2,6 +2,8 @@
 
 import { useState } from 'react'
 
+import { useRouter } from 'next/navigation'
+
 import Card from '@mui/material/Card'
 import Chip from '@mui/material/Chip'
 import Switch from '@mui/material/Switch'
@@ -18,14 +20,26 @@ import IconButton from '@mui/material/IconButton'
 import Tooltip from '@mui/material/Tooltip'
 
 import CustomTextField from '@core/components/mui/TextField'
+import LabelBatchDialog from '@/components/labels/LabelBatchDialog'
+import PrintFormatButton from '@/components/PrintFormatButton'
+import { isBluetoothAvailable } from '@/utils/bluetoothPrinter'
+import { printDispatchNote, printDispatchNoteBluetooth } from '@/utils/receptionReceipt'
+import { printDispatchNoteA4 } from '@/utils/a4Documents'
+import DateRangeFilter, { emptyRange, rangeParams } from '@/components/filters/DateRangeFilter'
+import type { DateRange } from '@/components/filters/DateRangeFilter'
 import tableStyles from '@core/styles/table.module.css'
 import { useBranchContext } from '@/contexts/BranchContext'
 import { useDeclareBranchScope } from '@/contexts/BranchScopeContext'
 import { useBranchTransfers } from '@/hooks/useBranchTransfers'
 import type { BranchTransfer, BranchTransferStatus } from '@/types/api/branchTransfer'
 import TransferDetailsModal from '@/views/Dashboard/central-warehouse/TransferDetailsModal'
-import StageChip from '@/views/Dashboard/central-warehouse/StageChip'
-import { transferUnits } from '@/views/Dashboard/central-warehouse/transfers'
+import StageChip, { PendingReviewChip } from '@/views/Dashboard/central-warehouse/StageChip'
+import {
+  dispatchNoteOf,
+  hasPendingReview,
+  labelRowsOf,
+  transferUnits
+} from '@/views/Dashboard/central-warehouse/transfers'
 import { prendas, variantes } from '@/views/Dashboard/central-warehouse/units'
 
 // Los estados de una reposicion. not_found es "Rechazada": la central la atendio con todo en 0
@@ -47,9 +61,28 @@ const ReplenishmentHistoryTable = ({ isCentral }: { isCentral: boolean }) => {
   const [pageSize, setPageSize] = useState(10)
   const [status, setStatus] = useState<BranchTransferStatus | 'all'>('all')
   const [todasLasSucursales, setTodasLasSucursales] = useState(true)
+  const [rango, setRango] = useState<DateRange>(emptyRange)
+
+  // Reposicion cuyas etiquetas se imprimen en lote
+  const [labelsOf, setLabelsOf] = useState<BranchTransfer | null>(null)
   const [details, setDetails] = useState<BranchTransfer | null>(null)
 
   const { selectedBranchId, selectedBranch } = useBranchContext()
+
+  const router = useRouter()
+
+  // Los faltantes de una reposicion se revisan en Bodega Central → Envios, que
+  // es donde viven todas las acciones sobre la mercaderia (aca es solo
+  // consulta). Se deja la lista de alla filtrada y el envio abierto, para no
+  // tener que buscarlo entre todos
+  // El remito y las etiquetas solo tienen sentido cuando ya salio mercaderia de
+  // la bodega: antes no hay nada impreso que mandar, y una rechazada o anulada
+  // no tiene prendas. Son las mismas reglas que en Bodega Central → Envios
+  const yaSalio = (transfer: BranchTransfer) =>
+    transfer.status === 'in_transit' || transfer.status === 'received'
+
+  const revisarEnEnvios = (transfer: BranchTransfer) =>
+    router.push(`/central-warehouse?tab=dispatches&review=${transfer.id}`)
 
   // Con "Todas" el selector de la navbar no cambia nada de lo que se ve: se oculta.
   // La tienda no tiene selector (su sucursal es fija): para ella queda lo que diga la ruta
@@ -61,7 +94,8 @@ const ReplenishmentHistoryTable = ({ isCentral }: { isCentral: boolean }) => {
     limit: pageSize,
     replenishment: true,
     ...(status !== 'all' && { status }),
-    ...(isCentral && !todasLasSucursales && selectedBranchId ? { branchId: selectedBranchId } : {})
+    ...(isCentral && !todasLasSucursales && selectedBranchId ? { branchId: selectedBranchId } : {}),
+    ...rangeParams(rango)
   })
 
   const transfers = data?.data || []
@@ -105,6 +139,14 @@ const ReplenishmentHistoryTable = ({ isCentral }: { isCentral: boolean }) => {
           )}
             </>
           )}
+
+          <DateRangeFilter
+            value={rango}
+            onChange={valor => {
+              setRango(valor)
+              setPage(1)
+            }}
+          />
 
           <CustomTextField
             select
@@ -182,7 +224,13 @@ const ReplenishmentHistoryTable = ({ isCentral }: { isCentral: boolean }) => {
                         </td>
                       )}
                       <td>
-                        <StageChip transfer={transfer} />
+                        <Box className='flex flex-wrap items-center gap-2'>
+                          <StageChip transfer={transfer} />
+
+                          {/* Llego con menos de lo que mando la central y nadie
+                              lo reviso: sin esto se veia igual que una completa */}
+                          {hasPendingReview(transfer) && <PendingReviewChip />}
+                        </Box>
                       </td>
                       <td>
                         <Typography variant='body2'>{formatDate(transfer.requestedAt)}</Typography>
@@ -199,12 +247,54 @@ const ReplenishmentHistoryTable = ({ isCentral }: { isCentral: boolean }) => {
                           </Typography>
                         )}
                       </td>
-                      <td>
-                        <Tooltip title='Ver detalles'>
-                          <IconButton size='small'>
-                            <i className='tabler-eye' />
-                          </IconButton>
-                        </Tooltip>
+                      <td onClick={event => event.stopPropagation()}>
+                        <Box className='flex items-center gap-1'>
+                          <Tooltip title='Ver detalles'>
+                            <IconButton size='small' onClick={() => setDetails(transfer)}>
+                              <i className='tabler-eye' />
+                            </IconButton>
+                          </Tooltip>
+
+                          {yaSalio(transfer) && (
+                            <PrintFormatButton
+                              mode='icon'
+                              tooltip={
+                                transfer.status === 'in_transit'
+                                  ? 'Imprimir el remito que acompaña al paquete (rollo u hoja)'
+                                  : 'Reimprimir el remito de esta reposición (rollo u hoja)'
+                              }
+                              onRoll={() => printDispatchNote(dispatchNoteOf(transfer))}
+                              onA4={() => printDispatchNoteA4(dispatchNoteOf(transfer))}
+                            />
+                          )}
+
+                          {yaSalio(transfer) && isBluetoothAvailable() && (
+                            <Tooltip title='Remito por impresora térmica'>
+                              <IconButton
+                                size='small'
+                                onClick={() => printDispatchNoteBluetooth(dispatchNoteOf(transfer))}
+                              >
+                                <i className='tabler-bluetooth' />
+                              </IconButton>
+                            </Tooltip>
+                          )}
+
+                          {yaSalio(transfer) && labelRowsOf(transfer).length > 0 && (
+                            <Tooltip title='Imprimir las etiquetas de estas prendas'>
+                              <IconButton size='small' onClick={() => setLabelsOf(transfer)}>
+                                <i className='tabler-tags' />
+                              </IconButton>
+                            </Tooltip>
+                          )}
+
+                          {isCentral && hasPendingReview(transfer) && (
+                            <Tooltip title='Revisar los faltantes en Bodega Central → Envíos'>
+                              <IconButton size='small' color='warning' onClick={() => revisarEnEnvios(transfer)}>
+                                <i className='tabler-checkup-list' />
+                              </IconButton>
+                            </Tooltip>
+                          )}
+                        </Box>
                       </td>
                     </tr>
                   )
@@ -232,6 +322,18 @@ const ReplenishmentHistoryTable = ({ isCentral }: { isCentral: boolean }) => {
       </Card>
 
       {/* Sin onAction: el detalle es de consulta */}
+      {/* El mismo dialogo de Productos → Variantes: las dos salidas (driver de
+          la PC y Bluetooth) y los cinco tamaños */}
+      {labelsOf && (
+        <LabelBatchDialog
+          open
+          onClose={() => setLabelsOf(null)}
+          title={`Etiquetas de la reposición #${labelsOf.id}`}
+          rows={labelRowsOf(labelsOf)}
+          groupBy='product'
+        />
+      )}
+
       <TransferDetailsModal transfer={details} onClose={() => setDetails(null)} />
     </>
   )

@@ -78,6 +78,10 @@ export interface BranchTransfer {
   receivedBy: TransferActor | null
   receivedAt: string | null
   receiveNote: string | null
+
+  // Donde entro lo que mando la central: lo eligio la tienda al recibir. Los
+  // envios viejos no lo traen (doc 11 §3)
+  receivedLocation?: 'warehouse' | 'sales_floor' | null
   cancelledBy: TransferActor | null
   cancelledAt: string | null
   cancelNote: string | null
@@ -257,6 +261,11 @@ export interface BranchTransferListParams {
 
   // Solo ADMIN/SUPERVISOR; acepta la bodega central
   branchId?: number
+
+  // Rango de fechas, `YYYY-MM-DD`. Estan en el Swagger pero no en los md: no
+  // esta dicho sobre que fecha filtran ni si `to` incluye ese dia
+  from?: string
+  to?: string
 }
 
 export interface BranchTransferListResponse {

@@ -1,6 +1,8 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+
+import { useSearchParams } from 'next/navigation'
 
 import Card from '@mui/material/Card'
 import CardHeader from '@mui/material/CardHeader'
@@ -20,6 +22,8 @@ import FormControlLabel from '@mui/material/FormControlLabel'
 import Tooltip from '@mui/material/Tooltip'
 
 import CustomTextField from '@core/components/mui/TextField'
+import DateRangeFilter, { emptyRange, hasRange, rangeParams } from '@/components/filters/DateRangeFilter'
+import type { DateRange } from '@/components/filters/DateRangeFilter'
 import tableStyles from '@core/styles/table.module.css'
 import TransferActionsModal from './TransferActionsModal'
 import { isBluetoothAvailable } from '@/utils/bluetoothPrinter'
@@ -28,11 +32,12 @@ import { printDispatchNoteA4 } from '@/utils/a4Documents'
 import PrintFormatButton from '@/components/PrintFormatButton'
 import TransferDetailsModal from './TransferDetailsModal'
 import StageChip, { PendingReviewChip } from './StageChip'
-import { canDo, hasPendingReview, itemLabel, transferUnits } from './transfers'
+import LabelBatchDialog from '@/components/labels/LabelBatchDialog'
+import { canDo, dispatchNoteOf, hasPendingReview, labelRowsOf, transferUnits } from './transfers'
 import { prendas, variantes } from './units'
 import { useBranchContext } from '@/contexts/BranchContext'
 import { useDeclareBranchScope } from '@/contexts/BranchScopeContext'
-import { useBranchTransfers, useCentralWarehouse } from '@/hooks/useBranchTransfers'
+import { useBranchTransfer, useBranchTransfers, useCentralWarehouse } from '@/hooks/useBranchTransfers'
 import { useCentralWarehouseAlerts } from '@/hooks/useCentralWarehouseAlerts'
 import type { BranchTransfer } from '@/types/api/branchTransfer'
 
@@ -46,23 +51,34 @@ type DispatchStatus = 'in_transit' | 'received' | 'lost' | 'cancelled'
 const formatDate = (value: string | null) => (value ? new Date(value).toLocaleString('es-BO') : '—')
 
 const DispatchHistoryTable = () => {
+  // `?review=<id>`: se llega desde el historial de reposiciones para revisar
+  // los faltantes de ese envio. Se entra con la lista ya filtrada a lo que
+  // tiene faltantes y con ese envio abierto, para no buscarlo a mano
+  const searchParams = useSearchParams()
+  const reviewId = Number(searchParams.get('review')) || null
+
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
-  const [status, setStatus] = useState<DispatchStatus>('in_transit')
+  const [status, setStatus] = useState<DispatchStatus>(reviewId ? 'received' : 'in_transit')
 
-  // Reimprimir el remito de un envio en camino: el papel se pierde, el envio no
-  const noteOf = (transfer: BranchTransfer) => ({
-    transferId: transfer.id,
-    destination: transfer.destinationBranch?.name || 'la sucursal',
-    dispatchedBy: transfer.dispatchedBy?.name || 'Bodega Central',
-    lines: transfer.items.map(item => ({
-      label: itemLabel(item),
-      quantity: item.dispatchedQuantity ?? item.quantity ?? 0
-    }))
-  })
+  // Solo los que llegaron con menos de lo enviado y nadie reviso. El back solo
+  // los marca cuando el envio esta cerrado, y un envio de la bodega se cierra
+  // al recibirse: por eso con esto prendido el estado queda en "Recibidos"
+  const [soloFaltantes, setSoloFaltantes] = useState(!!reviewId)
 
-  const [showAll, setShowAll] = useState(false)
+  // Las reposiciones son envios igual (la tienda los pidio), por eso viven en
+  // esta misma lista con su chip. Esto deja ver solo esas
+  const [soloReposiciones, setSoloReposiciones] = useState(!!reviewId)
+
+  const [rango, setRango] = useState<DateRange>(emptyRange)
+
+  // El contador de faltantes es de todas las sucursales, y esta es la vista de
+  // la bodega: arranca mostrando todo lo que salio de ella
+  const [showAll, setShowAll] = useState(true)
   const [details, setDetails] = useState<BranchTransfer | null>(null)
+
+  // Envio cuyas etiquetas se van a imprimir en lote
+  const [labelsOf, setLabelsOf] = useState<BranchTransfer | null>(null)
   const [action, setAction] = useState<{ kind: ActionKind; transfer: BranchTransfer } | null>(null)
   const [snackbar, setSnackbar] = useState<{ message: string; severity: 'success' | 'error' } | null>(null)
 
@@ -91,7 +107,13 @@ const DispatchHistoryTable = () => {
 
       // Los pedidos entre tiendas no pasan por la bodega: viven en Pedidos entre sucursales
       type: 'central_dispatch',
-      status
+      status,
+      ...(soloFaltantes ? { discrepancyStatus: 'pending_review' as const } : {}),
+
+      // Omitido = reposiciones y envios propios juntos. Mandar `false` seria
+      // "sin reposiciones", que no es lo que pide el switch apagado
+      ...(soloReposiciones ? { replenishment: true } : {}),
+      ...rangeParams(rango)
     },
     !!warehouse?.id
   )
@@ -101,14 +123,29 @@ const DispatchHistoryTable = () => {
 
   const { pendingReview } = useCentralWarehouseAlerts()
 
-  // Un envio de la bodega solo queda con faltantes al recibirse: estan entre los recibidos
-  const isShowingReviewable = status === 'received' && (showAll || !selectedBranch)
+  // El contador del aviso es de todas las sucursales: si se esta mirando una
+  // sola, el atajo todavia tiene algo que hacer
+  const isShowingReviewable = soloFaltantes && (showAll || !selectedBranch)
 
   const showReviewable = () => {
+    setSoloFaltantes(true)
     setStatus('received')
     setShowAll(true)
     setPage(1)
   }
+
+  // Se trae por id: puede no estar en la pagina que se cargo
+  const { data: fromUrl } = useBranchTransfer(reviewId)
+
+  // Una sola vez: si se cierra el detalle, no se vuelve a abrir solo
+  const abierto = useRef(false)
+
+  useEffect(() => {
+    if (!fromUrl || abierto.current) return
+
+    abierto.current = true
+    setDetails(fromUrl)
+  }, [fromUrl])
 
   const openAction = (kind: ActionKind, transfer: BranchTransfer) => {
     setDetails(null)
@@ -146,13 +183,58 @@ const DispatchHistoryTable = () => {
                 }}
               />
             }
-            label='Ver todas las sucursales'
+            label='Todas las sucursales'
+          />
+
+          <Tooltip title='Los que llegaron con menos de lo enviado y nadie revisó todavía' arrow>
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={soloFaltantes}
+                  onChange={e => {
+                    setSoloFaltantes(e.target.checked)
+
+                    // Un envio de la bodega recien queda con faltantes cuando la
+                    // tienda lo recibe: en cualquier otro estado la lista saldria
+                    // vacia y pareceria que no hay ninguno
+                    if (e.target.checked) setStatus('received')
+                    setPage(1)
+                  }}
+                />
+              }
+              label='Solo con faltantes'
+            />
+          </Tooltip>
+
+          <Tooltip title='Los que salieron porque la tienda los pidió, no por decisión de la bodega' arrow>
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={soloReposiciones}
+                  onChange={e => {
+                    setSoloReposiciones(e.target.checked)
+                    setPage(1)
+                  }}
+                />
+              }
+              label='Solo reposiciones'
+            />
+          </Tooltip>
+
+          <DateRangeFilter
+            value={rango}
+            onChange={valor => {
+              setRango(valor)
+              setPage(1)
+            }}
           />
 
           <CustomTextField
             select
             label='Estado'
             value={status}
+            disabled={soloFaltantes}
+            helperText={soloFaltantes ? 'Los faltantes se revisan ya recibidos' : undefined}
             onChange={e => {
               setStatus(e.target.value as DispatchStatus)
               setPage(1)
@@ -166,7 +248,8 @@ const DispatchHistoryTable = () => {
           </CustomTextField>
         </Box>
 
-        {/* El conteo es de todas las sucursales: el atajo muestra los recibidos de todas */}
+        {/* El conteo es de todas las sucursales: el atajo prende "solo con
+            faltantes" y "ver todas" para que la lista coincida con el numero */}
         {pendingReview > 0 && (
           <Box sx={{ px: 6, pb: 4 }}>
             <Alert
@@ -201,9 +284,15 @@ const DispatchHistoryTable = () => {
         ) : transfers.length === 0 ? (
           <Box sx={{ p: 8, textAlign: 'center' }}>
             <Typography color='text.secondary'>
-              {isFilteredByBranch
-                ? `No hay envíos a ${selectedBranch.name} en ese estado`
-                : 'No hay envíos en ese estado'}
+              {hasRange(rango)
+                ? 'No hay envíos en ese rango de fechas'
+                : soloFaltantes
+                ? 'No hay envíos con faltantes sin revisar'
+                : soloReposiciones
+                  ? 'No hay reposiciones en ese estado'
+                  : isFilteredByBranch
+                    ? `No hay envíos a ${selectedBranch.name} en ese estado`
+                    : 'No hay envíos en ese estado'}
             </Typography>
           </Box>
         ) : (
@@ -223,6 +312,12 @@ const DispatchHistoryTable = () => {
                   const units = transferUnits(transfer)
                   const pendingReview = hasPendingReview(transfer)
                   const inTransit = transfer.status === 'in_transit'
+
+                  // Recibido tambien se imprime: el remito es el respaldo de lo
+                  // que la bodega mando, y se pide despues (para archivarlo, o
+                  // para cotejarlo cuando llego con faltantes). Anulado y
+                  // perdido quedan afuera: ahi el papel diria que algo salio
+                  const canPrintNote = inTransit || transfer.status === 'received'
 
                   return (
                     <tr
@@ -268,17 +363,29 @@ const DispatchHistoryTable = () => {
                             </IconButton>
                           </Tooltip>
 
-                          {inTransit && (
+                          {canPrintNote && (
                             <PrintFormatButton
                               mode='icon'
-                              tooltip='Imprimir el remito que acompaña al paquete (rollo u hoja)'
-                              onRoll={() => printDispatchNote(noteOf(transfer))}
-                              onA4={() => printDispatchNoteA4(noteOf(transfer))}
+                              tooltip={
+                                inTransit
+                                  ? 'Imprimir el remito que acompaña al paquete (rollo u hoja)'
+                                  : 'Reimprimir el remito de este envío (rollo u hoja)'
+                              }
+                              onRoll={() => printDispatchNote(dispatchNoteOf(transfer))}
+                              onA4={() => printDispatchNoteA4(dispatchNoteOf(transfer))}
                             />
                           )}
-                          {inTransit && isBluetoothAvailable() && (
+                          {canPrintNote && labelRowsOf(transfer).length > 0 && (
+                            <Tooltip title='Imprimir las etiquetas de estas prendas'>
+                              <IconButton size='small' onClick={() => setLabelsOf(transfer)}>
+                                <i className='tabler-tags' />
+                              </IconButton>
+                            </Tooltip>
+                          )}
+
+                          {canPrintNote && isBluetoothAvailable() && (
                             <Tooltip title='Remito por impresora térmica'>
-                              <IconButton size='small' onClick={() => printDispatchNoteBluetooth(noteOf(transfer))}>
+                              <IconButton size='small' onClick={() => printDispatchNoteBluetooth(dispatchNoteOf(transfer))}>
                                 <i className='tabler-bluetooth' />
                               </IconButton>
                             </Tooltip>
@@ -332,6 +439,18 @@ const DispatchHistoryTable = () => {
           labelRowsPerPage='Filas por página'
         />
       </Card>
+
+      {/* El mismo dialogo de Productos → Variantes: las dos salidas (driver de
+          la PC y Bluetooth) y los cinco tamaños, con las prendas del envio */}
+      {labelsOf && (
+        <LabelBatchDialog
+          open
+          onClose={() => setLabelsOf(null)}
+          title={`Etiquetas del envío #${labelsOf.id}`}
+          rows={labelRowsOf(labelsOf)}
+          groupBy='product'
+        />
+      )}
 
       <TransferDetailsModal
         transfer={details}

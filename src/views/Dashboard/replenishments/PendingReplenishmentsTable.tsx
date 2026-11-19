@@ -15,14 +15,17 @@ import TablePagination from '@mui/material/TablePagination'
 import Skeleton from '@mui/material/Skeleton'
 import Alert from '@mui/material/Alert'
 import Snackbar from '@mui/material/Snackbar'
+import IconButton from '@mui/material/IconButton'
+import Tooltip from '@mui/material/Tooltip'
 
 import tableStyles from '@core/styles/table.module.css'
+import LabelBatchDialog from '@/components/labels/LabelBatchDialog'
 import { useBranchContext } from '@/contexts/BranchContext'
 import { useDeclareBranchScope } from '@/contexts/BranchScopeContext'
 import { useBranchTransfers } from '@/hooks/useBranchTransfers'
 import type { BranchTransfer } from '@/types/api/branchTransfer'
 import TransferActionsModal from '@/views/Dashboard/central-warehouse/TransferActionsModal'
-import { canDo } from '@/views/Dashboard/central-warehouse/transfers'
+import { canDo, labelRowsOf } from '@/views/Dashboard/central-warehouse/transfers'
 import { variantes } from '@/views/Dashboard/central-warehouse/units'
 import AttendReplenishmentModal from './AttendReplenishmentModal'
 
@@ -35,6 +38,11 @@ const PendingReplenishmentsTable = () => {
   const [todasLasSucursales, setTodasLasSucursales] = useState(true)
   const [attendId, setAttendId] = useState<number | null>(null)
   const [toCancel, setToCancel] = useState<BranchTransfer | null>(null)
+
+  // Reposicion cuyas etiquetas se imprimen en lote. Aca todavia no hay
+  // cantidades decididas (las pone la central al atender), asi que cada variante
+  // arranca en 1 y se edita
+  const [labelsOf, setLabelsOf] = useState<BranchTransfer | null>(null)
   const [snackbar, setSnackbar] = useState<{ message: string; severity: 'success' | 'error' } | null>(null)
 
   const { selectedBranchId, selectedBranch } = useBranchContext()
@@ -160,6 +168,14 @@ const PendingReplenishmentsTable = () => {
                             Anular
                           </Button>
                         )}
+
+                        {/* Sin remito: todavia no salio nada de la bodega. Las
+                            etiquetas si se pueden adelantar */}
+                        <Tooltip title='Imprimir las etiquetas de estas prendas'>
+                          <IconButton size='small' onClick={() => setLabelsOf(transfer)}>
+                            <i className='tabler-tags' />
+                          </IconButton>
+                        </Tooltip>
                       </Box>
                     </td>
                   </tr>
@@ -185,6 +201,19 @@ const PendingReplenishmentsTable = () => {
           labelRowsPerPage='Filas por página'
         />
       </Card>
+
+      {/* El mismo dialogo de Productos → Variantes: PC y termica, los cinco
+          tamaños. Las cantidades arrancan en 1 porque la reposicion se pide sin
+          cantidad: la decide la central al atenderla */}
+      {labelsOf && (
+        <LabelBatchDialog
+          open
+          onClose={() => setLabelsOf(null)}
+          title={`Etiquetas de la reposición #${labelsOf.id}`}
+          rows={labelRowsOf(labelsOf, 1)}
+          groupBy='product'
+        />
+      )}
 
       <AttendReplenishmentModal transferId={attendId} onClose={() => setAttendId(null)} showMessage={showMessage} />
 

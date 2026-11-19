@@ -1,5 +1,7 @@
 'use client'
 
+import { useState } from 'react'
+
 import Dialog from '@mui/material/Dialog'
 import DialogTitle from '@mui/material/DialogTitle'
 import DialogContent from '@mui/material/DialogContent'
@@ -10,10 +12,15 @@ import Chip from '@mui/material/Chip'
 import Divider from '@mui/material/Divider'
 import Typography from '@mui/material/Typography'
 
+import IconButton from '@mui/material/IconButton'
+import Tooltip from '@mui/material/Tooltip'
+
 import tableStyles from '@core/styles/table.module.css'
-import type { BranchTransfer, ReviewOutcome } from '@/types/api/branchTransfer'
+import LabelBatchDialog from '@/components/labels/LabelBatchDialog'
+import VariantQRModal from '@/views/Dashboard/products/add/components/VariantQRModal'
+import type { BranchTransfer, BranchTransferItem, ReviewOutcome } from '@/types/api/branchTransfer'
 import StageChip, { PendingReviewChip } from './StageChip'
-import { canDo, hasPendingReview, missingUnits, transferUnits } from './transfers'
+import { canDo, hasPendingReview, labelRowsOf, missingUnits, transferUnits } from './transfers'
 import { prendas, variantes } from './units'
 
 type Props = {
@@ -119,6 +126,11 @@ const timeline = (transfer: BranchTransfer): TimelineEvent[] => {
 }
 
 const TransferDetailsModal = ({ transfer, onClose, onAction }: Props) => {
+  // Prenda cuya etiqueta se va a imprimir sola, y el lote completo. Van antes
+  // del early return: son hooks
+  const [qrTarget, setQrTarget] = useState<BranchTransferItem | null>(null)
+  const [lote, setLote] = useState(false)
+
   if (!transfer) return null
 
   const units = transferUnits(transfer)
@@ -132,6 +144,17 @@ const TransferDetailsModal = ({ transfer, onClose, onAction }: Props) => {
   const canCancel = !!onAction && canDo(transfer, 'cancel', transfer.status === 'in_transit')
   const canMarkLost = !!onAction && canDo(transfer, 'markLost', transfer.status === 'in_transit')
   const canReview = !!onAction && canDo(transfer, 'review', pendingReview)
+
+  // Etiquetas solo de lo que salio de la bodega (envios y reposiciones) y
+  // mientras la prenda esta en juego: en camino o ya recibida. Un pedido entre
+  // sucursales va con su etiqueta puesta, y un anulado o perdido no tiene
+  // prendas que etiquetar
+  const labelRows = labelRowsOf(transfer)
+
+  const canLabel =
+    transfer.type === 'central_dispatch' &&
+    (transfer.status === 'in_transit' || transfer.status === 'received') &&
+    labelRows.length > 0
 
   return (
     <Dialog open onClose={onClose} maxWidth='md' fullWidth>
@@ -170,6 +193,7 @@ const TransferDetailsModal = ({ transfer, onClose, onAction }: Props) => {
                 <th>Enviado</th>
                 <th>Recibido</th>
                 <th>Faltante</th>
+                {canLabel && <th />}
               </tr>
             </thead>
             <tbody>
@@ -243,6 +267,15 @@ const TransferDetailsModal = ({ transfer, onClose, onAction }: Props) => {
                         </Typography>
                       )}
                     </td>
+                    {canLabel && (
+                      <td>
+                        <Tooltip title='Ver QR e imprimir etiquetas de esta prenda'>
+                          <IconButton size='small' onClick={() => setQrTarget(item)}>
+                            <i className='tabler-qrcode' />
+                          </IconButton>
+                        </Tooltip>
+                      </td>
+                    )}
                   </tr>
                 )
               })}
@@ -297,6 +330,11 @@ const TransferDetailsModal = ({ transfer, onClose, onAction }: Props) => {
       </DialogContent>
 
       <DialogActions>
+        {canLabel && (
+          <Button startIcon={<i className='tabler-tags' />} onClick={() => setLote(true)}>
+            Imprimir etiquetas
+          </Button>
+        )}
         {canCancel && (
           <Button color='secondary' startIcon={<i className='tabler-ban' />} onClick={() => onAction?.('cancel')}>
             Anular
@@ -325,6 +363,29 @@ const TransferDetailsModal = ({ transfer, onClose, onAction }: Props) => {
           Cerrar
         </Button>
       </DialogActions>
+
+      {/* Los mismos dos dialogos de Productos → Variantes: el lote completo y
+          el QR de una sola prenda */}
+      {lote && (
+        <LabelBatchDialog
+          open
+          onClose={() => setLote(false)}
+          title={`Etiquetas del envío #${transfer.id}`}
+          rows={labelRows}
+          groupBy='product'
+        />
+      )}
+
+      {qrTarget && (
+        <VariantQRModal
+          open
+          onClose={() => setQrTarget(null)}
+          variantId={qrTarget.variantId}
+          productName={qrTarget.variant?.productColor?.product?.name || 'Producto'}
+          colorName={qrTarget.variant?.productColor?.color?.name || ''}
+          sizeName={qrTarget.variant?.size?.name || ''}
+        />
+      )}
     </Dialog>
   )
 }

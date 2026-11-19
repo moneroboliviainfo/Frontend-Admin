@@ -2,6 +2,8 @@
 
 import { useState } from 'react'
 
+import { useSearchParams } from 'next/navigation'
+
 import Box from '@mui/material/Box'
 import Chip from '@mui/material/Chip'
 import Tab from '@mui/material/Tab'
@@ -18,7 +20,11 @@ import DispatchHistoryTable from './DispatchHistoryTable'
 import ReturnsTable from '@/views/Dashboard/returns/ReturnsTable'
 
 const CentralWarehouseView = () => {
-  const [tab, setTab] = useState('stock')
+  // `?tab=dispatches` deja entrar directo a Envios: lo usa el historial de
+  // reposiciones para mandar a revisar los faltantes, que se revisan ahi
+  const searchParams = useSearchParams()
+
+  const [tab, setTab] = useState(searchParams.get('tab') === 'dispatches' ? 'dispatches' : 'stock')
 
   // Las devoluciones avisan desde acá: la tabla es compartida con la tienda y
   // no trae su propio snackbar

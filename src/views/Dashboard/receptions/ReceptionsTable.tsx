@@ -18,16 +18,29 @@ import TablePagination from '@mui/material/TablePagination'
 import Skeleton from '@mui/material/Skeleton'
 import Alert from '@mui/material/Alert'
 import Snackbar from '@mui/material/Snackbar'
+import IconButton from '@mui/material/IconButton'
+import Tooltip from '@mui/material/Tooltip'
+import Switch from '@mui/material/Switch'
+import FormControlLabel from '@mui/material/FormControlLabel'
 import CircularProgress from '@mui/material/CircularProgress'
 
 import CustomTextField from '@core/components/mui/TextField'
 import tableStyles from '@core/styles/table.module.css'
 import { useBranchTransfers, useCancelTransfer, useTransferCount } from '@/hooks/useBranchTransfers'
 import type { BranchTransfer } from '@/types/api/branchTransfer'
-import { transferUnits } from '@/views/Dashboard/central-warehouse/transfers'
+import { itemLabel, labelRowsOf, transferUnits } from '@/views/Dashboard/central-warehouse/transfers'
 import { prendas, variantes } from '@/views/Dashboard/central-warehouse/units'
 import RequestQrDialog from '@/views/Dashboard/sales/instore/components/RequestQrDialog'
 import ReceiveTransferModal from './ReceiveTransferModal'
+import TransferDetailsModal from '@/views/Dashboard/central-warehouse/TransferDetailsModal'
+import LabelBatchDialog from '@/components/labels/LabelBatchDialog'
+import DateRangeFilter, { emptyRange, hasRange, rangeParams } from '@/components/filters/DateRangeFilter'
+import type { DateRange } from '@/components/filters/DateRangeFilter'
+import PrintFormatButton from '@/components/PrintFormatButton'
+import { isBluetoothAvailable } from '@/utils/bluetoothPrinter'
+import { printReceptionReceipt, printReceptionReceiptBluetooth } from '@/utils/receptionReceipt'
+import type { ReceptionReceipt } from '@/utils/receptionReceipt'
+import { printReceptionReceiptA4 } from '@/utils/a4Documents'
 
 // El listado acepta un solo status por consulta: el filtro cambia la vista, no acumula
 type IncomingStatus = 'in_transit' | 'received' | 'pending_dispatch' | 'pending_payment' | 'not_found'
@@ -80,6 +93,16 @@ const ReceptionsTable = ({ kind }: { kind: Kind }) => {
   const [toCancel, setToCancel] = useState<BranchTransfer | null>(null)
   const [cancelNote, setCancelNote] = useState('')
   const [qrTransferId, setQrTransferId] = useState<number | null>(null)
+
+  // Envio cuyas etiquetas se imprimen en lote
+  const [labelsOf, setLabelsOf] = useState<BranchTransfer | null>(null)
+
+  const [details, setDetails] = useState<BranchTransfer | null>(null)
+  const [rango, setRango] = useState<DateRange>(emptyRange)
+
+  // Solo lo que esta sucursal pidio, separado de lo que la central manda por su
+  // cuenta. No aplica a los pedidos entre sucursales: ninguno es reposicion
+  const [soloReposiciones, setSoloReposiciones] = useState(false)
   const [snackbar, setSnackbar] = useState<{ message: string; severity: 'success' | 'error' } | null>(null)
 
   const cancelTransfer = useCancelTransfer()
@@ -90,7 +113,9 @@ const ReceptionsTable = ({ kind }: { kind: Kind }) => {
     limit: pageSize,
     direction: 'incoming',
     type: settings.type,
-    status
+    status,
+    ...(kind === 'central' && soloReposiciones ? { replenishment: true } : {}),
+    ...rangeParams(rango)
   })
 
   // pending-count suma envios y pedidos en toReceive: se cuenta solo el tipo de esta tabla
@@ -116,6 +141,35 @@ const ReceptionsTable = ({ kind }: { kind: Kind }) => {
     }
   }
 
+  // Las etiquetas son de la mercaderia, asi que solo valen para lo que manda la
+  // central: un pedido entre sucursales va para un cliente y ya tiene la suya
+  const puedeEtiquetar = kind === 'central' && (status === 'in_transit' || status === 'received')
+
+  // El comprobante de recepcion se arma al recibir, dentro del modal. Una vez
+  // recibido se puede volver a sacar desde el traslado: trae lo contado
+  // (`receivedQuantity`), quien recibio y su nota
+  const reciboDe = (transfer: BranchTransfer): ReceptionReceipt => ({
+    transferId: transfer.id,
+    origin: transfer.sourceBranch?.name || 'Bodega Central',
+    destination: transfer.destinationBranch?.name || 'esta sucursal',
+    location:
+      transfer.receivedLocation === 'sales_floor'
+        ? 'Tienda'
+        : transfer.receivedLocation === 'warehouse'
+          ? 'Bodega de la sucursal'
+          : '—',
+    note: transfer.receiveNote || undefined,
+    receivedBy: transfer.receivedBy?.name || '—',
+    dispatchedBy: transfer.dispatchedBy?.name,
+    lines: transfer.items
+      .filter(item => (item.dispatchedQuantity ?? 0) > 0)
+      .map(item => ({
+        label: itemLabel(item),
+        dispatched: item.dispatchedQuantity ?? 0,
+        received: item.receivedQuantity ?? 0
+      }))
+  })
+
   const emptyMessage = {
     in_transit: 'No hay mercadería en camino',
     received: 'Todavía no se recibió nada de la central',
@@ -139,7 +193,32 @@ const ReceptionsTable = ({ kind }: { kind: Kind }) => {
           }
         />
 
-        <Box className='flex flex-wrap justify-end gap-4 px-6 pb-4'>
+        <Box className='flex flex-wrap items-center justify-end gap-4 px-6 pb-4'>
+          {kind === 'central' && (
+            <Tooltip title='Los que salieron porque esta sucursal los pidió' arrow>
+              <FormControlLabel
+                control={
+                  <Switch
+                    checked={soloReposiciones}
+                    onChange={e => {
+                      setSoloReposiciones(e.target.checked)
+                      setPage(1)
+                    }}
+                  />
+                }
+                label='Solo reposiciones'
+              />
+            </Tooltip>
+          )}
+
+          <DateRangeFilter
+            value={rango}
+            onChange={valor => {
+              setRango(valor)
+              setPage(1)
+            }}
+          />
+
           <CustomTextField
             select
             label='Estado'
@@ -188,7 +267,9 @@ const ReceptionsTable = ({ kind }: { kind: Kind }) => {
           </Box>
         ) : transfers.length === 0 ? (
           <Box sx={{ p: 8, textAlign: 'center' }}>
-            <Typography color='text.secondary'>{emptyMessage}</Typography>
+            <Typography color='text.secondary'>
+              {hasRange(rango) ? 'No hay nada en ese rango de fechas' : emptyMessage}
+            </Typography>
           </Box>
         ) : (
           <div className='overflow-x-auto'>
@@ -237,31 +318,76 @@ const ReceptionsTable = ({ kind }: { kind: Kind }) => {
                         </Typography>
                       </td>
                       <td>
-                        {status === 'in_transit' && (
-                          <Button
-                            variant='contained'
-                            size='small'
-                            startIcon={<i className='tabler-package-import' />}
-                            onClick={() => setToReceive(transfer)}
-                          >
-                            Recibir
-                          </Button>
-                        )}
-                        {status === 'pending_dispatch' && (
-                          <Button size='small' color='secondary' onClick={() => setToCancel(transfer)}>
-                            Anular
-                          </Button>
-                        )}
-                        {status === 'pending_payment' && (
-                          <Button
-                            size='small'
-                            variant='tonal'
-                            startIcon={<i className='tabler-qrcode' />}
-                            onClick={() => setQrTransferId(transfer.id)}
-                          >
-                            Ver QR
-                          </Button>
-                        )}
+                        {/* Primero la accion de la fila y despues los iconos:
+                            el boton es lo que el cajero viene a hacer */}
+                        <Box className='flex flex-wrap items-center gap-1'>
+                          {status === 'in_transit' && (
+                            <Button
+                              variant='contained'
+                              size='small'
+                              startIcon={<i className='tabler-package-import' />}
+                              onClick={() => setToReceive(transfer)}
+                            >
+                              Recibir
+                            </Button>
+                          )}
+
+                          {status === 'pending_dispatch' && (
+                            <Button size='small' color='secondary' onClick={() => setToCancel(transfer)}>
+                              Anular
+                            </Button>
+                          )}
+
+                          {status === 'pending_payment' && (
+                            <Button
+                              size='small'
+                              variant='tonal'
+                              startIcon={<i className='tabler-qrcode' />}
+                              onClick={() => setQrTransferId(transfer.id)}
+                            >
+                              Ver QR
+                            </Button>
+                          )}
+
+                          <Tooltip title='Ver detalles'>
+                            <IconButton size='small' onClick={() => setDetails(transfer)}>
+                              <i className='tabler-eye' />
+                            </IconButton>
+                          </Tooltip>
+
+                          {/* Reimprimir el comprobante de lo que se conto: el
+                              papel se pierde y es el respaldo contra la central */}
+                          {kind === 'central' && status === 'received' && (
+                            <>
+                              <PrintFormatButton
+                                mode='icon'
+                                tooltip='Reimprimir el comprobante de recepción (rollo u hoja)'
+                                onRoll={() => printReceptionReceipt(reciboDe(transfer))}
+                                onA4={() => printReceptionReceiptA4(reciboDe(transfer))}
+                              />
+
+                              {isBluetoothAvailable() && (
+                                <Tooltip title='Comprobante por impresora térmica'>
+                                  <IconButton
+                                    size='small'
+                                    onClick={() => printReceptionReceiptBluetooth(reciboDe(transfer))}
+                                  >
+                                    <i className='tabler-bluetooth' />
+                                  </IconButton>
+                                </Tooltip>
+                              )}
+                            </>
+                          )}
+
+                          {puedeEtiquetar && labelRowsOf(transfer).length > 0 && (
+                            <Tooltip title='Imprimir las etiquetas de estas prendas'>
+                              <IconButton size='small' onClick={() => setLabelsOf(transfer)}>
+                                <i className='tabler-tags' />
+                              </IconButton>
+                            </Tooltip>
+                          )}
+                        </Box>
+
                         {status === 'not_found' && (
                           <Typography variant='body2' color='text.secondary'>
                             {transfer.notFoundNote || 'Sin detalle'}
@@ -303,6 +429,22 @@ const ReceptionsTable = ({ kind }: { kind: Kind }) => {
         onClose={() => setQrTransferId(null)}
         showMessage={(message, severity) => setSnackbar({ message, severity })}
       />
+
+      {/* Sin onAction: solo consulta. Lo que la tienda puede hacer son los
+          botones de la fila (recibir, anular, ver QR) */}
+      <TransferDetailsModal transfer={details} onClose={() => setDetails(null)} />
+
+      {/* El mismo dialogo de Productos → Variantes: PC y termica, los cinco
+          tamaños. En camino sugiere lo despachado; recibido, lo que se conto */}
+      {labelsOf && (
+        <LabelBatchDialog
+          open
+          onClose={() => setLabelsOf(null)}
+          title={`Etiquetas del envío #${labelsOf.id}`}
+          rows={labelRowsOf(labelsOf)}
+          groupBy='product'
+        />
+      )}
 
       <ReceiveTransferModal
         transfer={toReceive}
