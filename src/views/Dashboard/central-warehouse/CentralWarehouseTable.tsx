@@ -221,18 +221,25 @@ const CentralWarehouseTable = () => {
     setQrInfo(prev => ({ ...prev, ...fromGroups }))
   }, [groups])
 
-  const stockById = useMemo(() => {
-    const map: Record<number, number> = {}
+  // Stock de la bodega por variante, ACUMULADO como qrInfo: las cantidades a
+  // enviar sobreviven al cambiar de pagina o de busqueda, y si el stock fuera
+  // solo el de la pagina actual, lo cargado en otra se compararia contra 0 y
+  // saldria "superan el stock" sin ser cierto. Lo que se vuelve a cargar pisa
+  // el valor anterior, asi que se mantiene al dia con lo ultimo que trajo el back
+  const [stockById, setStockById] = useState<Record<number, number>>({})
+
+  useEffect(() => {
+    const fromGroups: Record<number, number> = {}
 
     groups.forEach(group =>
       group.colors.forEach(color =>
         color.sizes.forEach(size => {
-          map[size.variantSizeId] = size.warehouseStock
+          fromGroups[size.variantSizeId] = size.warehouseStock
         })
       )
     )
 
-    return map
+    setStockById(prev => ({ ...prev, ...fromGroups }))
   }, [groups])
 
   const incomingEntries = Object.entries(incoming).filter(([, quantity]) => quantity > 0)
