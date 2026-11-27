@@ -21,40 +21,30 @@ const formatDate = (value: string | null) => (value ? new Date(value).toLocaleSt
 
 const BranchRequestSettings = () => {
   const [pickupDays, setPickupDays] = useState('')
-  const [holdDays, setHoldDays] = useState('')
   const [snackbar, setSnackbar] = useState<{ message: string; severity: 'success' | 'error' } | null>(null)
 
   const { data, isLoading, isError } = useAppSettings()
   const updateSettings = useUpdateAppSettings()
 
   useEffect(() => {
-    if (data) {
-      setPickupDays(String(data.branchRequestPickupDays))
-      setHoldDays(String(data.branchRequestHoldDays))
-    }
+    if (data) setPickupDays(String(data.branchRequestPickupDays))
   }, [data])
 
   const pickup = parseInt(pickupDays, 10)
-  const hold = parseInt(holdDays, 10)
 
   const pickupError = !pickupDays.trim() || isNaN(pickup) || pickup < 1 || pickup > 365
-  const holdRangeError = !holdDays.trim() || isNaN(hold) || hold < 0 || hold > 365
 
-  // El back rechaza un apartado mayor al plazo de retiro
-  const holdOverPickup = !holdRangeError && !pickupError && hold > pickup
+  const hasChanges = !!data && pickup !== data.branchRequestPickupDays
 
-  const hasChanges =
-    !!data && (pickup !== data.branchRequestPickupDays || hold !== data.branchRequestHoldDays)
-
-  const canSave = hasChanges && !pickupError && !holdRangeError && !holdOverPickup
+  const canSave = hasChanges && !pickupError
 
   const handleSave = async () => {
     try {
-      await updateSettings.mutateAsync({ branchRequestPickupDays: pickup, branchRequestHoldDays: hold })
-      setSnackbar({ message: 'Plazos actualizados', severity: 'success' })
+      await updateSettings.mutateAsync({ branchRequestPickupDays: pickup })
+      setSnackbar({ message: 'Plazo actualizado', severity: 'success' })
     } catch (error: any) {
       setSnackbar({
-        message: error?.response?.data?.message || 'No se pudieron guardar los plazos',
+        message: error?.response?.data?.message || 'No se pudo guardar el plazo',
         severity: 'error'
       })
     }
@@ -75,7 +65,7 @@ const BranchRequestSettings = () => {
       <Card>
         <CardHeader
           title='Pedidos entre sucursales'
-          subheader='Cuánto tiempo se le guarda la prenda al cliente que encargó algo a otra sucursal.'
+          subheader='Cuánto tiempo se le reserva la prenda al cliente que encargó algo a otra sucursal.'
         />
 
         <Divider />
@@ -99,45 +89,19 @@ const BranchRequestSettings = () => {
                   error={pickupError}
                   inputProps={{ min: 1, max: 365 }}
                 />
+                {/* Es el unico plazo que queda: "dias apartado" se quito el
+                    24/11/2026, cuando desaparecio el pedido sin cobro con
+                    cliente. Un pedido para la tienda ya no aparta nada */}
                 <Typography variant='caption' color='text.secondary'>
-                  Desde que el pedido llega a la sucursal, cuántos días tiene el cliente para pasar a buscarlo.
-                  Pasado ese plazo cuenta como no retirado. Entre 1 y 365.
+                  Desde que el pedido llega a la sucursal, cuántos días queda apartada la prenda esperando al
+                  cliente. Pasado ese plazo cuenta como no retirado y el cliente pierde su anticipo. Entre 1 y 365.
                 </Typography>
-              </Box>
-
-              <Box>
-                <CustomTextField
-                  fullWidth
-                  type='number'
-                  label='Días apartado'
-                  value={holdDays}
-                  onChange={e => setHoldDays(e.target.value)}
-                  error={holdRangeError || holdOverPickup}
-                  helperText={
-                    holdOverPickup ? 'No puede ser mayor que los días para retirar' : ''
-                  }
-                  inputProps={{ min: 0, max: 365 }}
-                />
-                {/* Todo pedido para un cliente se cobra al pedir y el back lo aparta todo el plazo
-                    de retiro sin mirar este valor. Solo queda afectando a los pedidos "Para sucursal",
-                    que no esperan a nadie: con mas de 0 dias esa mercaderia queda trabada sin venderse */}
-                <Typography variant='caption' color='text.secondary'>
-                  Solo afecta a los pedidos <strong>para sucursal</strong> (reponer stock, sin cliente): cuántos días
-                  queda trabada la mercadería antes de poder venderse. Se recomienda <strong>0</strong>, para que se
-                  pueda vender apenas llega. Los pedidos de clientes ya están pagados y quedan apartados todo el
-                  plazo de retiro, sin importar este valor.
-                </Typography>
-                {hold > 0 && !holdRangeError && (
-                  <Alert severity='warning' sx={{ mt: 2 }}>
-                    Con {hold} {hold === 1 ? 'día' : 'días'}, lo que una sucursal pida para reponer stock no se podrá
-                    vender hasta que pase ese plazo.
-                  </Alert>
-                )}
               </Box>
 
               <Alert severity='info'>
-                Los plazos se aplican a los pedidos que <strong>se reciban desde ahora</strong>. Los que ya
-                llegaron conservan las fechas que tenían.
+                El plazo se aplica a los pedidos que <strong>se reciban desde ahora</strong>. Los que ya llegaron
+                conservan las fechas que tenían. Solo corre para los pedidos <strong>de un cliente</strong>: los
+                que una sucursal pide para su propio stock quedan a la venta apenas llegan.
               </Alert>
 
               <Box className='flex flex-wrap items-center justify-between gap-3'>

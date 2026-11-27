@@ -244,10 +244,12 @@ class VariantServiceClass {
     return response.data
   }
 
-  async exportToExcel(branchId?: number): Promise<Blob> {
+  // Inventario general: deposito + piso de TODAS las tiendas, sin la bodega
+  // principal. Desde el 26/11/2026 ignora `branchId`, asi que ya no se manda
+  // (antes era el stock vendible de una sucursal)
+  async exportToExcel(): Promise<Blob> {
     const response = await apiClient.get('/api/variants/export/exel', {
-      responseType: 'blob',
-      params: branchId ? { branchId } : undefined
+      responseType: 'blob'
     })
 
     return response.data

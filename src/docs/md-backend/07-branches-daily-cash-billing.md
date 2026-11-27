@@ -285,6 +285,28 @@ MANAGER siempre ve las de su sucursal; ADMIN/SUPERVISOR filtran con
 cajero); `?userId=` = las de un usuario. Cada caja trae `openedBy`/`closedBy`
 como `{ id, name }`, `autoClosed`, `countedAt` y `countPending`.
 
+**Excel de cajas** (solo admin y supervisor):
+
+```
+GET /dailyCash/export/exel?branchId=&status=open|closed&userId=&startDate=YYYY-MM-DD&endDate=YYYY-MM-DD   (A, S)
+→ archivo cajas.xlsx (descargar como blob, igual que GET /orders/export/exel)
+```
+- Todos los filtros son opcionales. Sin `branchId` = **todas las sucursales**.
+- `startDate`/`endDate` filtran por la **fecha de apertura** de la caja (días
+  de Bolivia, ambos incluidos). Solo `startDate` = ese día; solo `endDate` =
+  hasta ese día. `startDate` posterior a `endDate` → `400`.
+- Hoja **Cajas**: una fila por caja (sucursal, cajero, fechas, estado, quién
+  la cerró, apertura, ventas, anticipos, devoluciones, efectivo / tarjeta / QR,
+  gastos, retiros, efectivo esperado, contado, **diferencia** —faltante en
+  rojo, sobrante en verde—, total esperado y nota) + fila **TOTAL**. Las cajas
+  **abiertas** salen con sus montos calculados en vivo ("Abierta (en vivo)");
+  las cerradas, con lo guardado al cerrar. Las cerradas antes de que existiera
+  el desglose tienen esas celdas vacías.
+- Hoja **Gastos y retiros**: el detalle de los movimientos de esas cajas; los
+  anulados salen tachados y no suman.
+- La columna Tarjeta junta la tarjeta del POS y la online (así se guarda en
+  la caja).
+
 No se puede **deshabilitar** a un usuario ni **cambiarlo de sucursal** con su
 caja abierta: `PATCH /users/:id` → `409 … tiene una caja abierta (#N)`.
 

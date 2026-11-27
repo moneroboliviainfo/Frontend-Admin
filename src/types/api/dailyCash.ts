@@ -159,6 +159,19 @@ export interface CountDailyCashRequest {
   closingNote?: string
 }
 
+// Los filtros del Excel de cajas (solo ADMIN/SUPERVISOR). Todos opcionales:
+// sin `branchId` salen TODAS las sucursales.
+export interface DailyCashExportParams {
+  branchId?: number
+  status?: DailyCashStatus
+  userId?: number
+
+  // `YYYY-MM-DD`, por la fecha de APERTURA de la caja, ambas incluidas.
+  // startDate posterior a endDate -> 400
+  startDate?: string
+  endDate?: string
+}
+
 export interface DailyCashListParams {
   page?: number
   limit?: number

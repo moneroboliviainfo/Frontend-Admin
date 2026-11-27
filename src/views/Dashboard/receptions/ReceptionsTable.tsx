@@ -34,6 +34,7 @@ import RequestQrDialog from '@/views/Dashboard/sales/instore/components/RequestQ
 import ReceiveTransferModal from './ReceiveTransferModal'
 import TransferDetailsModal from '@/views/Dashboard/central-warehouse/TransferDetailsModal'
 import LabelBatchDialog from '@/components/labels/LabelBatchDialog'
+import RequestPurposeChip from '@/views/Dashboard/central-warehouse/RequestPurposeChip'
 import DateRangeFilter, { emptyRange, hasRange, rangeParams } from '@/components/filters/DateRangeFilter'
 import type { DateRange } from '@/components/filters/DateRangeFilter'
 import TransferSearchField, { transferSearchParams } from '@/components/filters/TransferSearchField'
@@ -330,6 +331,10 @@ const ReceptionsTable = ({ kind }: { kind: Kind }) => {
                           {transfer.replenishment && (
                             <Chip label='Reposición' size='small' variant='outlined' color='secondary' />
                           )}
+
+                          {/* Para un cliente o para el stock de la tienda: lo
+                              que decide si al llegar se puede vender o no */}
+                          <RequestPurposeChip transfer={transfer} />
                         </Box>
                         <Typography variant='caption' color='text.secondary'>
                           {prendas(units)} en {variantes(transfer.items.length)}

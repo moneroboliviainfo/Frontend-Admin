@@ -133,6 +133,17 @@ const getFullMenuData = (): VerticalMenuDataType[] => [
     icon: 'tabler-arrows-exchange',
     href: '/branch-requests'
   },
+
+  // Vista unica de traslados (doc 15 §6): los tres tipos juntos, la misma
+  // pantalla para todos los roles. OCULTA del menu a proposito mientras se
+  // decide que pestañas se consolidan en ella; la pantalla existe y funciona
+  // entrando por /transfers. Para mostrarla, descomentar esto:
+  //
+  // {
+  //   label: 'Traslados',
+  //   icon: 'tabler-route',
+  //   href: '/transfers'
+  // },
   {
     label: 'Plazos de Pedidos',
     icon: 'tabler-calendar-clock',

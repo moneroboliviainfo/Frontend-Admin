@@ -273,10 +273,20 @@ export interface FacturaAnterior {
   ordenOriginalId: number | null
 }
 
+export type OrderStatus =
+  | 'pending'
+  | 'confirmed'
+  | 'cancelled'
+  | 'completed'
+  | 'paid'
+  | 'sent'
+  | 'expired'
+  | 'cancelled_for_edit'
+
 export interface Order {
   id: number
   type: 'in_store' | 'online'
-  status: 'pending' | 'confirmed' | 'cancelled' | 'completed' | 'paid' | 'sent' | 'expired' | 'cancelled_for_edit'
+  status: OrderStatus
   payment_type: 'cash' | 'card' | 'qr' | 'card_online'
 
   branchTransferId?: number
@@ -483,6 +493,22 @@ export interface Variant {
   productColor: ProductColor
 }
 
+// GET /orders/pending-count — ventas en linea pagadas y sin enviar.
+// Mismo patron que el pending-count de traslados: se consulta cada ~30 s
+export interface OrdersPendingCount {
+  toShip: number
+  toShipFedex: number
+
+  // Guia de FedEx cancelada: esas no se pueden despachar sin un codigo nuevo
+  fedexNeedsNewTracking: number
+
+  // null cuando toShip es 0
+  oldestPaidAt: string | null
+
+  // La de pago mas antiguo primero
+  orderIds: number[]
+}
+
 export interface OrdersListParams {
   page?: number
   limit?: number
@@ -490,6 +516,10 @@ export interface OrdersListParams {
   startDate?: string
   endDate?: string
   paymentType?: 'cash' | 'card' | 'qr'
+
+  // El back lo acepta aunque no estaba tipado: 'paid' son las online cobradas
+  // y sin despachar
+  status?: OrderStatus
   orderId?: number
   name?: string
   ci?: string

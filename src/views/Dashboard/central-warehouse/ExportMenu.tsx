@@ -28,9 +28,13 @@ const ExportMenu = ({ warehouseId, showMessage }: Props) => {
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null)
   const [isExporting, setIsExporting] = useState(false)
 
-  // total-sales queda afuera: la bodega no vende, el back responde 403
+  // total-sales queda afuera: la bodega no vende, el back responde 403.
+  //
+  // El Excel de stock general (`/variants/export/exel`) tambien: desde el
+  // 26/11/2026 es el inventario de TODAS las tiendas y deja la bodega afuera,
+  // asi que desde esta pantalla no significa nada. Esta en Inventario, como
+  // "Inventario general"
   const options = [
-    { label: 'Stock de la bodega', file: 'bodega-stock', run: () => variantService.exportToExcel(warehouseId) },
     { label: 'Stock crítico', file: 'bodega-stock-critico', run: () => variantService.exportCriticalStock(warehouseId) },
     {
       label: 'Movimientos (kardex)',

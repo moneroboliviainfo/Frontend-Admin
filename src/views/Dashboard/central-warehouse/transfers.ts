@@ -142,12 +142,24 @@ export const stageOf = (transfer: BranchTransfer): { label: string; color: ChipC
 export const canDo = (transfer: BranchTransfer, action: TransferAction, fallback: boolean) =>
   transfer.allowedActions ? transfer.allowedActions.includes(action) : fallback
 
-// Pedido "Para sucursal": una tienda reponiendo stock desde otra, sin cliente ni cobro.
-// Para un cliente siempre se cobra al pedir (no hay pedidos fiados), asi que sin anticipo
-// y sin cliente solo puede ser este. El back no lo distingue: lo trata como un pedido sin
-// cobro, lo lista en awaitingPickup y le aplica los "dias apartado" (que se dejan en 0)
-export const isRestockRequest = (transfer: BranchTransfer) =>
-  transfer.type === 'branch_request' && !transfer.advanceAmount && !transfer.customerName
+// Pedido "para la tienda": una tienda reponiendo su stock desde otra, sin
+// cliente ni cobro. Desde el 24/11/2026 el back lo distingue el mismo con
+// `forCustomer`, lo deja fuera de awaitingPickup y no aparta la prenda.
+//
+// El respaldo de abajo es para los traslados viejos que no traen el campo: sin
+// anticipo y sin cliente solo podia ser este (para un cliente siempre se cobra
+// al pedir, no hay pedidos fiados)
+export const isRestockRequest = (transfer: BranchTransfer) => {
+  if (transfer.type !== 'branch_request') return false
+
+  if (transfer.forCustomer !== undefined) return !transfer.forCustomer
+
+  return !transfer.advanceAmount && !transfer.customerName
+}
+
+// Lo contrario, para los textos: "Para un cliente" / "Para la tienda"
+export const isCustomerRequest = (transfer: BranchTransfer) =>
+  transfer.type === 'branch_request' && !isRestockRequest(transfer)
 
 export const hasPendingReview = (transfer: BranchTransfer) =>
   transfer.pendingReview ?? transfer.discrepancyStatus === 'pending_review'

@@ -34,12 +34,13 @@ const LowStock = () => {
     setIsExporting(true)
 
     try {
-      const blob = await variantService.exportToExcel(selectedBranchId ?? undefined)
+      // No lleva sucursal: es el inventario de todas las tiendas junto
+      const blob = await variantService.exportToExcel()
       const url = window.URL.createObjectURL(blob)
       const link = document.createElement('a')
 
       link.href = url
-      link.download = `productos-stock-${new Date().toISOString().split('T')[0]}.xlsx`
+      link.download = `inventario-general-${new Date().toISOString().split('T')[0]}.xlsx`
       document.body.appendChild(link)
       link.click()
       document.body.removeChild(link)
@@ -129,7 +130,7 @@ const LowStock = () => {
             }
             sx={{ minHeight: 32, fontSize: '0.8rem', py: 0.5 }}
           >
-            {isExporting ? 'Exportando...' : 'Excel Stock'}
+            {isExporting ? 'Exportando...' : 'Inventario general'}
           </Button>
           <Button
             variant='contained'

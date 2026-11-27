@@ -14,6 +14,7 @@ import type {
   CancelOrderResponse,
   OrdersListParams,
   OrdersListResponse,
+  OrdersPendingCount,
   GenerateQRRequest,
   GenerateQRResponse,
   VerifyPaymentResponse,
@@ -127,6 +128,17 @@ class CartServiceClass {
   // Verificar si el pago con QR fue completado
   async verifyPayment(paymentId: string): Promise<VerifyPaymentResponse> {
     const response = await apiClient.get<VerifyPaymentResponse>(`/api/payments/verify/${paymentId}`)
+
+    return response.data
+  }
+
+  // Ventas en linea pagadas y sin enviar. Sin branchId un ADMIN/SUPERVISOR
+  // cuenta TODAS las sucursales (a diferencia de GET /orders, que exige una);
+  // MANAGER/CASHIER cuentan siempre la suya y el parametro se ignora
+  async getPendingCount(branchId?: number): Promise<OrdersPendingCount> {
+    const response = await apiClient.get<OrdersPendingCount>('/api/orders/pending-count', {
+      params: branchId ? { branchId } : {}
+    })
 
     return response.data
   }

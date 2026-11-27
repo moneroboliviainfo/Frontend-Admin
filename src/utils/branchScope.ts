@@ -44,6 +44,7 @@ const GENERALES = [
   '/category',
   '/receptions',
   '/branch-requests', // abre con "Todas"; al apagar el switch la tabla declara el selector
+  '/transfers', // la tabla lo declara: el selector solo le sirve al admin
   '/outfits',
   '/banners',
   '/sliders',

@@ -4,7 +4,7 @@ import Chip from '@mui/material/Chip'
 import Tooltip from '@mui/material/Tooltip'
 
 import type { BranchTransfer } from '@/types/api/branchTransfer'
-import { stageOf } from './transfers'
+import { isRestockRequest, stageOf } from './transfers'
 
 const formatDate = (value: string | null) => (value ? new Date(value).toLocaleString('es-BO') : null)
 
@@ -14,7 +14,9 @@ const hintOf = (transfer: BranchTransfer): string => {
   const isRequest = transfer.type === 'branch_request'
   const origin = transfer.sourceBranch?.name || (isRequest ? 'la tienda origen' : 'la bodega')
   const destination = transfer.destinationBranch?.name || 'la tienda destino'
-  const holdUntil = formatDate(transfer.holdUntil)
+
+  // Un solo plazo: `pickupDeadline`. `holdUntil` trae la misma fecha y quedo
+  // por compatibilidad (doc 15 §4.6); en un pedido para la tienda, los dos null
   const deadline = formatDate(transfer.pickupDeadline)
 
   switch (transfer.stage) {
@@ -48,9 +50,7 @@ const hintOf = (transfer: BranchTransfer): string => {
 
     // Despues de recibir (pedidos)
     case 'awaiting_customer':
-      return `Llegó y espera a su cliente${deadline ? ` hasta el ${deadline}` : ''}.${
-        holdUntil ? ` Apartado para él hasta el ${holdUntil}.` : ' No está apartado: se puede vender a otro.'
-      }`
+      return `Llegó y queda apartado para su cliente${deadline ? ` hasta el ${deadline}` : ''}.`
     case 'delivered':
       return `Se entregó a ${destination}. Lo que pase con el cliente ya es de esa tienda.`
     case 'picked_up':
@@ -58,10 +58,15 @@ const hintOf = (transfer: BranchTransfer): string => {
     case 'not_picked_up':
       return 'Se marcó que el cliente no lo retiró. La prenda quedó libre para la venta.'
     case 'pickup_expired':
-      return 'Venció el plazo y el cliente no vino. Si el pedido no estaba cobrado, todavía se le puede entregar.'
+      return 'Venció el plazo y el cliente no vino: perdió su anticipo y la prenda volvió a la venta. Si igual la quiere, se le vende sin enlazar el pedido.'
 
     // Cierres
     case 'received':
+      // Un pedido para la tienda termina aca: no espera a nadie
+      if (isRequest && isRestockRequest(transfer)) {
+        return 'Llegó y ya está en el stock de la tienda: no hay ningún cliente esperándolo.'
+      }
+
       return isRequest ? 'Se recibió, pero no llegó ninguna prenda.' : 'La tienda lo recibió y ya está en su stock.'
     case 'not_found':
       return `${origin} no encontró nada de lo pedido. Hay que avisarle al cliente.`

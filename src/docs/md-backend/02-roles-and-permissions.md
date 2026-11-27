@@ -100,6 +100,7 @@ A = ADMIN, S = SUPERVISOR, M = MANAGER, C = CASHIER.
 | `POST /orders/:id/edit-reprice` | M, C | vista previa de la edición (precio conservado); solo ventas de su sucursal en `CANCELLED_FOR_EDIT` |
 | `PATCH /orders/:id` | M, C | paso 2 de editar (nuevos items) |
 | `PUT /orders/change-status/:id` | M, C | cambiar estado PAID → SENT (envío online) |
+| `GET /orders/pending-count` | A, S, M, C | badge de ventas online por despachar (+ `orderIds`) — M/C su sucursal, A/S `?branchId` o todas |
 | `GET /orders` | A, S, M, C | lista |
 | `GET /orders/:id` | A, S, M, C | detalle — A/S ven cualquiera, M/C solo la suya |
 | `GET /orders/export/exel` | A, S, M | reporte Excel |
@@ -116,6 +117,7 @@ A = ADMIN, S = SUPERVISOR, M = MANAGER, C = CASHIER.
 | `DELETE /dailyCash/:id/expenses/:expenseId` | M, C | anular un gasto/retiro de **su** caja (mismas condiciones) |
 | `GET /dailyCash/:id/expenses` | A, S, M, C | gastos/retiros de una caja: CASHIER las suyas, MANAGER las de su sucursal, A/S cualquiera |
 | `GET /dailyCash` | A, S, M | historial (`?status=`, `?userId=`) |
+| `GET /dailyCash/export/exel` | A, S | Excel de cajas + gastos/retiros (`?branchId=` o todas, `status`, `userId`, `startDate`, `endDate`) |
 
 ### Inventario (`/variants`, `/stock-transfers`)
 
@@ -138,7 +140,7 @@ A = ADMIN, S = SUPERVISOR, M = MANAGER, C = CASHIER.
 | `POST /variants/positive-adjustment` | A, S | sobrante de conteo en una tienda (nota obligatoria) |
 | `GET /variants/dashboard/bestsellers` | A, S, M | |
 | `GET /variants/dashboard/lowStock` 🏭 | A, S, M | |
-| `GET /variants/export/exel` 🏭, `/export/stock-critico` 🏭, `/export/transactions/exel` 🏭 | A, S, M | Excel |
+| `GET /variants/export/exel` (todas las tiendas sin la bodega, sin `branchId`), `/export/stock-critico` 🏭, `/export/transactions/exel` 🏭 | A, S, M | Excel |
 | `GET /variants/export/total-sales/exel` | A, S, M | Excel |
 | `POST /stock-transfers` | A, S, M, C | mover stock depósito ↔ piso dentro de una tienda |
 | `GET /stock-transfers` | A, S, M, C | historial de traspasos |
@@ -155,7 +157,7 @@ A = ADMIN, S = SUPERVISOR, M = MANAGER, C = CASHIER.
 | `POST /branch-transfers/replenishments/:id/dispatch` | A, S | atender (elegir cantidades) o rechazar (todo en 0) una reposición |
 | `POST /branch-transfers/returns` | M, C | devolver stock de mi tienda a la bodega (depósito o piso, nace en camino — ver [16](16-central-returns.md)) |
 | `POST /branch-transfers/returns/:id/receive` | A, S | la central recibe una devolución (entra al depósito de la bodega) |
-| `POST /branch-transfers/requests` | M, C | pedido de mi tienda a otra (con o sin cobro) |
+| `POST /branch-transfers/requests` | M, C | pedido de mi tienda a otra: para un cliente (cobrado) o pedido para la tienda (sin cobro ni cliente) |
 | `POST /branch-transfers/requests/quote` | M, C | cotizar un pedido cobrado (no guarda nada) |
 | `POST /branch-transfers/requests/:id/refund` | M, C | devolver al cliente lo pendiente del anticipo (caja abierta) |
 | `POST /payments/generate-qr/request/:id` | M, C | QR del anticipo de un pedido de mi tienda |
@@ -164,11 +166,11 @@ A = ADMIN, S = SUPERVISOR, M = MANAGER, C = CASHIER.
 | `POST /branch-transfers/cancel/:id` | A, S, M, C | M/C: solo pedidos de su tienda antes del despacho, su reposición pendiente o su devolución en camino |
 | `POST /branch-transfers/mark-lost/:id` | A, S | no llegó nada |
 | `POST /branch-transfers/review/:id` | A, S | resolver faltantes |
-| `POST /branch-transfers/pickup/:id` | M, C | retiro manual / "no retirado" |
+| `POST /branch-transfers/pickup/:id` | M, C | marcar "no retirado" un pedido para un cliente (nota obligatoria; no hay retiro manual) |
 | `GET /branch-transfers` | A, S, M, C | M/C ven solo los de su tienda |
 | `GET /branch-transfers/:id` | A, S, M, C | M/C solo si su tienda es origen o destino |
 | `GET /branch-transfers/pending-count` | A, S, M, C | badges |
-| `GET /branch-transfers/pickup-stats` | A, S | estadística de retiro |
+| `GET /branch-transfers/pickup-stats` | A, S | estadística de retiro (solo pedidos para un cliente) |
 
 Detalle en [11-central-warehouse-and-branch-transfers.md](11-central-warehouse-and-branch-transfers.md),
 para el cobro [13-prepaid-branch-requests.md](13-prepaid-branch-requests.md) y,
@@ -180,8 +182,8 @@ hacer ahora (ya filtradas por rol y sucursal).
 
 | Endpoint | Roles | Notas |
 |---|---|---|
-| `GET /settings` | A, S, M, C | plazos de los pedidos entre sucursales |
-| `PATCH /settings` | A, S | editarlos (aplican a los pedidos que se reciban desde ahora) |
+| `GET /settings` | A, S, M, C | plazo de reserva de los pedidos para un cliente |
+| `PATCH /settings` | A, S | editarlo (aplica a los pedidos que se reciban desde ahora) |
 
 ### Billing / facturación
 

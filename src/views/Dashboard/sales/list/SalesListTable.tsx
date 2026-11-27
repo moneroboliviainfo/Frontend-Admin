@@ -6,6 +6,7 @@ import { useSearchParams, useRouter } from 'next/navigation'
 
 import Card from '@mui/material/Card'
 import CardHeader from '@mui/material/CardHeader'
+import Alert from '@mui/material/Alert'
 import Chip from '@mui/material/Chip'
 import Typography from '@mui/material/Typography'
 import TablePagination from '@mui/material/TablePagination'
@@ -16,6 +17,7 @@ import Box from '@mui/material/Box'
 
 import { useOrders } from '@/hooks/useSales'
 import { useUserRole } from '@/hooks/useUserRole'
+import { esperaDesde, useOrdersAlerts } from '@/hooks/useOrdersAlerts'
 import { useBranchContext } from '@/contexts/BranchContext'
 import { cartService } from '@/services/salesService'
 import OrderDetailsModal from './SaleDetailsModal'
@@ -117,6 +119,9 @@ const OrdersListTable = () => {
   const searchParams = useSearchParams()
   const { isCashier } = useUserRole()
 
+  // Lo que espera despacho: el mismo numero del chip del menu
+  const { toShip, fedexNeedsNewTracking, oldestPaidAt } = useOrdersAlerts()
+
   // Sucursal activa: solo el ADMIN la manda (MANAGER/CASHIER se resuelven solos en el backend)
   const { selectedBranchId, isAdmin, isReady } = useBranchContext()
   const branchId = isAdmin ? (selectedBranchId ?? undefined) : undefined
@@ -133,6 +138,10 @@ const OrdersListTable = () => {
   const [paymentTypeFilter, setPaymentTypeFilter] = useState('all')
   const [isExporting, setIsExporting] = useState(false)
 
+  // Atajo del aviso de "por despachar": no es un filtro mas de la fila de
+  // arriba, se prende desde el cartel y se apaga con su X
+  const [soloPorDespachar, setSoloPorDespachar] = useState(false)
+
   // Estados para búsqueda por billing
   const [searchOrderId, setSearchOrderId] = useState('')
   const [searchName, setSearchName] = useState('')
@@ -146,6 +155,9 @@ const OrdersListTable = () => {
     startDate: startDate || undefined,
     endDate: endDate || undefined,
     paymentType: paymentTypeFilter === 'all' ? undefined : (paymentTypeFilter as 'cash' | 'card' | 'qr'),
+
+    // 'paid' en una venta en linea es cobrada y sin enviar
+    ...(soloPorDespachar ? { type: 'online' as const, status: 'paid' as const } : {}),
     orderId: appliedSearch.orderId ? parseInt(appliedSearch.orderId, 10) : undefined,
     name: appliedSearch.name || undefined,
     ci: appliedSearch.ci || undefined,
@@ -272,6 +284,50 @@ const OrdersListTable = () => {
             )
           }
         />
+
+        {/* El aviso de lo que falta despachar, con el atajo para ver solo eso.
+            Es la continuacion del chip del menu: ahi se ve el numero, aca se
+            resuelve */}
+        {toShip > 0 && (
+          <Box sx={{ px: 6, pb: 4 }}>
+            <Alert
+              severity='warning'
+              action={
+                soloPorDespachar ? (
+                  <Button color='inherit' size='small' onClick={() => setSoloPorDespachar(false)}>
+                    Ver todas
+                  </Button>
+                ) : (
+                  <Button
+                    color='inherit'
+                    size='small'
+                    onClick={() => {
+                      setSoloPorDespachar(true)
+                      setPage(0)
+                    }}
+                  >
+                    Ver solo esas
+                  </Button>
+                )
+              }
+            >
+              {toShip === 1 ? '1 venta en línea pagada espera' : `${toShip} ventas en línea pagadas esperan`} despacho
+              {oldestPaidAt ? ` (la más antigua, ${esperaDesde(oldestPaidAt)})` : ''}.
+            </Alert>
+          </Box>
+        )}
+
+        {/* La guia se cancelo: esas no salen hasta que alguien saque una nueva */}
+        {fedexNeedsNewTracking > 0 && (
+          <Box sx={{ px: 6, pb: 4 }}>
+            <Alert severity='error'>
+              {fedexNeedsNewTracking === 1
+                ? '1 venta por FedEx tiene la guía cancelada'
+                : `${fedexNeedsNewTracking} ventas por FedEx tienen la guía cancelada`}
+              : hay que generar un código nuevo antes de despacharlas.
+            </Alert>
+          </Box>
+        )}
 
         <TableFilters
           typeFilter={typeFilter}

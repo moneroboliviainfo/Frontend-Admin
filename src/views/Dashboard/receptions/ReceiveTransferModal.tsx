@@ -60,8 +60,12 @@ const ReceiveTransferModal = ({ transfer, onClose, showMessage }: Props) => {
     setPartial(false)
     setNote('')
 
-    // Una reposicion se pide porque falta en la tienda: por defecto entra directo ahi (doc 15 §1.6)
-    setLocation(transfer?.replenishment ? 'sales_floor' : 'warehouse')
+    // Una reposicion se pide porque falta en la tienda, y un pedido para la
+    // tienda tambien: por defecto entran directo al piso (doc 15 §1.6 y
+    // doc 11 §3). Un envio comun de la central entra al deposito
+    const alPiso = transfer?.replenishment || (transfer?.type === 'branch_request' && !transfer?.forCustomer)
+
+    setLocation(alPiso ? 'sales_floor' : 'warehouse')
     setReceived(
       Object.fromEntries(
         (transfer?.items || [])
@@ -101,6 +105,11 @@ const ReceiveTransferModal = ({ transfer, onClose, showMessage }: Props) => {
 
   const isFromWarehouse = transfer.type === 'central_dispatch'
 
+  // Un pedido para un CLIENTE entra siempre al piso y queda apartado: mandar
+  // `location` da 400. Un pedido para la tienda si elige (desde el 24/11/2026)
+  const isForCustomer = transfer.type === 'branch_request' && !!transfer.forCustomer
+  const eligeUbicacion = !isForCustomer && transfer.type !== 'central_return'
+
   // Una devolucion la recibe la CENTRAL y va por otra ruta: `receive/:id` le
   // responde 403. Tampoco acepta `location`: entra siempre al deposito de la
   // bodega, asi que el selector no se muestra (doc 16 §3).
@@ -120,8 +129,9 @@ const ReceiveTransferModal = ({ transfer, onClose, showMessage }: Props) => {
             items,
             ...nota,
 
-            // Un pedido entre sucursales entra siempre a la tienda: mandar location da 400
-            ...(isFromWarehouse && { location })
+            // Se manda SIEMPRE que se pueda elegir: el valor por defecto del
+            // back cambia segun el tipo y no conviene depender de el
+            ...(eligeUbicacion && { location })
           }
         })
       }
@@ -148,7 +158,7 @@ const ReceiveTransferModal = ({ transfer, onClose, showMessage }: Props) => {
       </DialogTitle>
 
       <DialogContent>
-        {isFromWarehouse ? (
+        {eligeUbicacion ? (
           <>
             <CustomTextField
               select
@@ -166,6 +176,14 @@ const ReceiveTransferModal = ({ transfer, onClose, showMessage }: Props) => {
                 ? 'Todo entra al depósito. Para venderlo hay que pasarlo a la tienda desde Inventario → Stock.'
                 : 'Todo entra a la tienda y queda a la venta. Si quiere repartir, recíbalo aquí y devuelva el resto a la bodega desde Stock.'}
             </Alert>
+
+            {/* No espera a ningun cliente: lo que llega se puede vender */}
+            {!isFromWarehouse && (
+              <Alert severity='info' sx={{ mb: 4 }}>
+                Es un pedido <strong>para la tienda</strong>: no hay cliente esperándolo, así que la prenda queda
+                libre para vender.
+              </Alert>
+            )}
           </>
         ) : isReturn ? (
           <Alert severity='info' sx={{ mb: 4 }}>
@@ -173,7 +191,8 @@ const ReceiveTransferModal = ({ transfer, onClose, showMessage }: Props) => {
           </Alert>
         ) : (
           <Alert severity='info' sx={{ mb: 4 }}>
-            Es un pedido: ingresa directamente a la tienda, reservado para su cliente.
+            Es un pedido <strong>para un cliente</strong>: ingresa directamente a la tienda y queda apartado para
+            él hasta la fecha de retiro.
           </Alert>
         )}
 

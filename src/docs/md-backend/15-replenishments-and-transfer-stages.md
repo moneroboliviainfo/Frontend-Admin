@@ -319,6 +319,7 @@ la respuesta de cada acción** (crear, despachar, recibir, anular…) — trae:
 | `stageLabel` | el texto a mostrar, en español |
 | `allowedActions` | los botones a mostrar **ahora**, para **quien mira** |
 | `pendingReview` | faltantes por revisar ya revisables (badge "Por revisar") |
+| `forCustomer` | (desde el 24/11) `true` = pedido entre sucursales **para un cliente** (cobrado); `false` = pedido para la tienda, o cualquier otro tipo de traslado |
 
 **Quien mira** = la sucursal del usuario (MANAGER/CASHIER) o la **central**
 (ADMIN/SUPERVISOR). Un admin que filtra `?branchId=5` sigue viendo las
@@ -342,8 +343,7 @@ backend igual valida cada acción (si la pantalla quedó vieja, responde
 | `refund` | `POST /branch-transfers/requests/:id/refund` (caja abierta) |
 | `generateQr` | `POST /payments/generate-qr/request/:id` |
 | `pickupInPos` | abrir el POS con este `branchTransferId` (venta de retiro) |
-| `markNotPickedUp` | `POST /branch-transfers/pickup/:id` con `status: "not_picked_up"` |
-| `linkPickupSale` | `POST /branch-transfers/pickup/:id` con `status: "picked_up"` + `orderId` |
+| `markNotPickedUp` | `POST /branch-transfers/pickup/:id` con `{ status: "not_picked_up", note }` (nota obligatoria: el cliente pierde el anticipo) |
 | `addVariants` | `POST /branch-transfers/replenishments` |
 | `removeVariant` | `DELETE /branch-transfers/replenishments/:id/items/:itemId` (por línea) |
 
@@ -369,6 +369,11 @@ backend igual valida cada acción (si la pantalla quedó vieja, responde
 
 A = tienda que pidió (destino), B = tienda que despacha (origen).
 
+Dos clases (desde el 24/11, ver [11 §5.3](11-central-warehouse-and-branch-transfers.md)):
+**para un cliente** (`forCustomer: true`, siempre cobrado) y **pedido
+para la tienda** (`forCustomer: false`, sin cobro ni cliente). Son iguales
+hasta que A lo recibe; ahí la reposición termina en "Recibido".
+
 | Situación | A | B | Central |
 |---|---|---|---|
 | `pending_payment`, QR vigente | `awaiting_payment` · Esperando pago QR · `[generateQr, cancel]` | (no lo ve) | `awaiting_payment` · `[cancel]` |
@@ -376,21 +381,21 @@ A = tienda que pidió (destino), B = tienda que despacha (origen).
 | `pending_dispatch` | `awaiting_dispatch` · Esperando despacho · `[cancel]` | `to_dispatch` · Por despachar · `[dispatch]` | `awaiting_dispatch` · `[cancel]` |
 | `in_transit` | `to_receive` · Por recibir · `[receive]` | `in_transit` · En camino | `in_transit` · `[markLost]` |
 | `not_found` | `not_found` · No encontrado | ídem | ídem |
-| `received`, esperando al cliente | `awaiting_customer` · Esperando al cliente · `[pickupInPos, markNotPickedUp, linkPickupSale*]` | `delivered` · Entregado | `awaiting_customer` |
+| `received`, **reposición** | `received` · Recibido | `delivered` · Entregado | `received` |
+| `received`, para un cliente, esperando | `awaiting_customer` · Esperando al cliente · `[pickupInPos, markNotPickedUp]` | `delivered` · Entregado | `awaiting_customer` |
 | `received`, venta de retiro vigente | `picked_up` · Retirado | `delivered` | `picked_up` |
 | `received`, marcado no retirado | `not_picked_up` · No retirado | `delivered` | `not_picked_up` |
-| `received`, venció el plazo sin retiro | `pickup_expired` · Plazo vencido · sin cobro: `[pickupInPos, markNotPickedUp, linkPickupSale]`; cobrado: ninguna | `delivered` | `pickup_expired` |
+| `received`, venció el plazo sin retiro | `pickup_expired` · Plazo vencido (sin acciones) | `delivered` | `pickup_expired` |
 | `received` sin ninguna prenda (llegó todo en 0) | `received` · Recibido | `delivered` | `received` |
 | `cancelled` / `lost` | `cancelled` · Anulado / `lost` · Perdido | ídem | ídem |
 
-\* `linkPickupSale` solo en pedidos **sin cobro**: un pedido cobrado se retira
-únicamente con la venta enlazada en el POS (para descontar el anticipo).
+Un pedido para un cliente se retira **únicamente** con la venta enlazada en
+el POS (para descontar el anticipo). La acción `linkPickupSale` (retiro a
+mano) **ya no existe**.
 
-**Plazo vencido**: un pedido **sin cobro** se puede seguir retirando (el
-cliente pudo venir tarde), pero ya no aparece en `awaitingPickup` ni aparta
-la prenda — puede que ya no esté. Uno **cobrado** vencido ya no se enlaza:
-el anticipo se perdió; si el cliente igual quiere la prenda, se le vende sin
-enlazar el pedido.
+**Plazo vencido**: el anticipo se perdió y la prenda volvió a la venta; el
+pedido ya no se enlaza. Si el cliente igual quiere la prenda, se le vende
+sin enlazar el pedido.
 
 "Esperando al cliente" usa la misma regla que el filtro `awaitingPickup`: la
 lista y la etiqueta nunca se contradicen.
@@ -415,22 +420,23 @@ Ver [16-central-returns.md](16-central-returns.md).
 Ej.: un pedido cobrado `not_found`, para A: "No encontrado" + badge
 "Devolución pendiente Bs `refundPending`" + botón `refund`.
 
-### 4.6 Plazos de un pedido recibido
+### 4.6 Plazo de un pedido recibido
 
-En `awaiting_customer` mostrá **los dos** plazos, no uno:
-- `holdUntil` → "Apartado hasta…": hasta cuándo la prenda está reservada
-  para el cliente. En un pedido **sin cobro** puede terminar antes (o ser
-  `null` = sin apartado): pasado ese momento la tienda puede venderla a otro
-  aunque el pedido siga esperando.
-- `pickupDeadline` → "Espera al cliente hasta…".
-
-En un pedido cobrado los dos coinciden.
+En `awaiting_customer` mostrá **un solo** plazo: `pickupDeadline` →
+"Apartado y esperando al cliente hasta…". `holdUntil` trae la misma fecha
+(se mantiene por compatibilidad). En un pedido para la tienda los dos vienen `null`.
 
 ---
 
 ## 5. Pantallas sugeridas
 
-Organizá por **propósito**, no por endpoint: dos menús.
+**Recomendado: una sola vista de listado para todos los traslados y todos
+los roles — ver §6.** Lo que sigue es la **alternativa** si se prefiere
+separar por propósito en dos menús. Elegí una de las dos, no las dos a la
+vez. La pantalla de **detalle** (al final de esta sección) es la misma en
+cualquier caso.
+
+Alternativa — organizar por **propósito**, no por endpoint: dos menús.
 
 **Menú "Movimientos de stock"** (inventario: sin cliente ni plata)
 
@@ -448,13 +454,83 @@ En el catálogo/inventario de la tienda: botón **"Pedir reposición"** por
 variante (o selección múltiple), deshabilitado con la marca "Reposición
 pedida" si `pendingReplenishment` es `true`.
 
-**Menú "Pedidos entre sucursales"** (cliente, anticipo, retiro): "Que pedí"
+**Menú "Pedidos entre sucursales"**: "Que pedí"
 (`type=branch_request&direction=incoming`) y "Que me pidieron"
-(`type=branch_request&direction=outgoing`) — ver [11 §5](11-central-warehouse-and-branch-transfers.md)
-y [13](13-prepaid-branch-requests.md).
+(`type=branch_request&direction=outgoing`), con dos pestañas en cada uno:
+**"Para clientes"** (`forCustomer=true`: anticipo, retiro) y
+**"Para la tienda"** (`forCustomer=false`: stock entre tiendas, sin cliente) —
+ver [11 §5](11-central-warehouse-and-branch-transfers.md) y
+[13](13-prepaid-branch-requests.md).
 
 **Detalle (una sola pantalla para los tres tipos)**: encabezado con
 `stageLabel` (+ badges "Por revisar" si `pendingReview`, "Devolución
 pendiente" si `refundPending > 0`), línea de tiempo con las fechas y actores
 (`requestedAt/By`, `dispatchedAt/By`, `receivedAt/By`…), tabla de líneas y,
 abajo, un botón por acción de `allowedActions`.
+
+## 6. Una sola vista para todo (recomendada)
+
+**Una sola pantalla de listado** sirve para todos los traslados y para
+todos los roles:
+`GET /branch-transfers` sin `type` devuelve los tres tipos juntos, y cada
+fila trae su `stage`/`stageLabel`/`allowedActions` ya calculados para quien
+mira.
+
+**Qué distingue cada fila**:
+
+| En el front | Cómo viene |
+|---|---|
+| Pedido para un cliente | `type: "branch_request"`, `forCustomer: true` |
+| Pedido para la tienda | `type: "branch_request"`, `forCustomer: false` |
+| Envío de la central | `type: "central_dispatch"`, `replenishment: false` |
+| Reposición de la central (la pidió la tienda) | `type: "central_dispatch"`, `replenishment: true` |
+| Devolución a la central | `type: "central_return"` |
+
+Columnas comunes: número, tipo, origen → destino, `stageLabel`, fecha
+(`requestedAt`) y quién lo pidió. Los datos del cliente y del anticipo solo
+existen en los pedidos para un cliente; en una reposición de la central
+pendiente, `items.quantity` viene `null`.
+
+**Chips / pestañas** = filtros que ya existen: Todos · Pedidos para clientes
+(`forCustomer=true`) · Pedidos para la tienda (`forCustomer=false`) ·
+Envíos de la central (`type=central_dispatch&replenishment=false`) ·
+Reposiciones de la central (`replenishment=true`) · Devoluciones
+(`type=central_return`) · Esperando al cliente (`awaitingPickup=true`) ·
+Devolución pendiente (`pendingRefund=true`) · Por revisar
+(`discrepancyStatus=pending_review`). Badges: `GET /branch-transfers/pending-count`.
+
+**Lo mismo para cajeros y admin**; lo que cambia lo resuelve el backend:
+
+| | MANAGER / CASHIER | ADMIN / SUPERVISOR |
+|---|---|---|
+| Qué filas ve | solo las de su tienda (origen o destino); su `?branchId` se ignora | todas; con `?branchId` las de esa sucursal (la bodega incluida) |
+| Botones | los de `allowedActions` (calculados para su tienda) | los de `allowedActions` (calculados para la central) |
+| Filtros útiles | `direction` (Entrantes / Salientes), `awaitingPickup`, `pendingRefund` | selector de sucursal (`branchId`, o `sourceBranchId` + `destinationBranchId`), `replenishment=true`, `discrepancyStatus=pending_review` |
+| Botones "Crear" | Pedido a otra tienda, Reposición de la central, Devolución a la central | Envío de la central (manual o Excel) |
+
+- `direction` solo filtra cuando hay una sucursal (la fija del cajero, o el
+  `?branchId` del admin). Para "lo que llega a la tienda X" sin `branchId`,
+  usá `destinationBranchId`.
+- Un pedido para un cliente esperando el pago QR (`pending_payment`) solo lo
+  ve la tienda que lo hizo (y el admin): la tienda origen no lo ve hasta que
+  se paga.
+- Un pedido entre dos tiendas lo **ve** el admin, pero solo puede anularlo,
+  darlo por perdido o revisar faltantes: despacharlo y recibirlo son cosas de
+  las tiendas (y `allowedActions` ya viene así).
+- Ojo con las acciones que dependen del tipo (tabla 4.1): `receive` en una
+  devolución va a `returns/:id/receive`, y `attend` (reposición de la
+  central) es distinto de `dispatch` (pedido entre tiendas).
+
+**"Por recibir" en la tienda** (`direction=incoming&status=in_transit`, o
+las filas con `stage: "to_receive"`) junta en una sola lista los pedidos de
+otras sucursales, los envíos de la central y las **reposiciones de la
+central ya atendidas**; `pending-count.toReceive` las cuenta todas. Todas se
+reciben con `POST /branch-transfers/receive/:id`. El selector de ubicación
+(`location`: Depósito / Piso) va en envíos/reposiciones de la central y en
+pedidos para la tienda — **mandala siempre**, no dependas del valor por
+defecto —; un pedido para un cliente no la lleva (ver
+[11 §3](11-central-warehouse-and-branch-transfers.md)).
+Una reposición de la central **todavía sin atender** (`pending_dispatch`,
+"Esperando a la central") no está en camino, así que no aparece ahí: si se
+quiere mostrarla en la misma pantalla como "en espera", es una segunda
+consulta (`replenishment=true&status=pending_dispatch`).

@@ -289,6 +289,32 @@ central". El piso vuelve a cuadrar cuando entra esa prenda; el campo no cambia
 después, queda como registro. Si la prenda no existe en ningún lado, la devolución
 y la anulación de la factura se hacen a mano.
 
+#### Aviso de ventas en línea por despachar
+```
+GET /orders/pending-count?branchId=     (A, S, M, C)
+→ {
+    "toShip": 4,                  // ventas online PAID (pagadas, sin enviar)
+    "toShipFedex": 1,             // de esas, cuántas van por FedEx
+    "fedexNeedsNewTracking": 0,   // FedEx con la guía cancelada: no se despachan sin código nuevo
+    "oldestPaidAt": "2026-11-17T15:20:00.000Z",  // null si toShip = 0
+    "orderIds": [812, 815, 820, 821]             // la de pago más antiguo primero
+  }
+```
+Mismo patrón que `GET /branch-transfers/pending-count`: consultarlo cada ~30 s
+(no hay websockets) y mostrar el badge con `toShip`.
+
+- **Sucursal**: MANAGER/CASHIER cuentan siempre la suya (`branchId` se
+  ignora). ADMIN/SUPERVISOR: la de `?branchId`, o **todas** si no se manda
+  (a diferencia de `GET /orders`, que exige sucursal).
+- **`orderIds`**: para redirigir. Con una sola, ir directo a su detalle
+  (`GET /orders/:id`); con varias, al listado `GET /orders?type=online&status=paid`
+  (o a la primera, que es la que más espera). El ADMIN sin `branchId` recibe ids
+  de varias sucursales: `GET /orders/:id` le funciona igual, pero para el listado
+  necesita elegir sucursal.
+- **`fedexNeedsNewTracking` > 0**: alerta aparte ("Guía FedEx cancelada"), ver
+  arriba.
+- **`oldestPaidAt`**: para "hay una venta esperando desde hace X".
+
 ### 8. Cerrar caja
 ```
 GET /dailyCash/current                 → summary: totales en vivo por medio de pago

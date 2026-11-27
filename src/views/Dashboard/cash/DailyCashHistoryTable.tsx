@@ -20,8 +20,10 @@ import Tooltip from '@mui/material/Tooltip'
 import TablePagination from '@mui/material/TablePagination'
 import Skeleton from '@mui/material/Skeleton'
 import Alert from '@mui/material/Alert'
+import Snackbar from '@mui/material/Snackbar'
 
 import tableStyles from '@core/styles/table.module.css'
+import ExportCashDialog from './ExportCashDialog'
 import { useBranchContext } from '@/contexts/BranchContext'
 import { useDeclareBranchScope } from '@/contexts/BranchScopeContext'
 import { useDailyCashExpenses, useDailyCashHistory, useMyDailyCashHistory } from '@/hooks/useDailyCash'
@@ -70,13 +72,16 @@ const DailyCashHistoryTable = ({ scope = 'branch' }: Props) => {
   // no tienen forma de ver a quien le falta cerrar.
   const [status, setStatus] = useState<'all' | DailyCashStatus>('all')
 
+  const [exportOpen, setExportOpen] = useState(false)
+  const [snackbar, setSnackbar] = useState<{ message: string; severity: 'success' | 'error' } | null>(null)
+
   const cambiarStatus = (valor: 'all' | DailyCashStatus) => {
     setStatus(valor)
     setPage(1)
   }
 
   // Solo ADMIN/SUPERVISOR filtran por sucursal; el MANAGER ve la suya
-  const { selectedBranchId, isAdmin } = useBranchContext()
+  const { selectedBranch, selectedBranchId, isAdmin } = useBranchContext()
 
   const esMias = scope === 'mine'
 
@@ -120,7 +125,7 @@ const DailyCashHistoryTable = ({ scope = 'branch' }: Props) => {
           }
         />
 
-        <Box sx={{ px: 6, pb: 4 }}>
+        <Box className='flex flex-wrap items-center justify-between gap-4' sx={{ px: 6, pb: 4 }}>
           <ToggleButtonGroup
             exclusive
             size='small'
@@ -131,6 +136,19 @@ const DailyCashHistoryTable = ({ scope = 'branch' }: Props) => {
             <ToggleButton value='open'>Abiertas ahora</ToggleButton>
             <ToggleButton value='closed'>Cerradas</ToggleButton>
           </ToggleButtonGroup>
+
+          {/* El Excel es solo de ADMIN/SUPERVISOR, y no aplica a "Mis cajas":
+              ese endpoint no exporta las de un cajero */}
+          {!esMias && isAdmin && (
+            <Button
+              variant='outlined'
+              color='secondary'
+              startIcon={<i className='tabler-file-spreadsheet' />}
+              onClick={() => setExportOpen(true)}
+            >
+              Exportar Excel
+            </Button>
+          )}
         </Box>
 
         <Divider />
@@ -464,6 +482,26 @@ const DailyCashHistoryTable = ({ scope = 'branch' }: Props) => {
           </Button>
         </DialogActions>
       </Dialog>
+
+      <ExportCashDialog
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+        status={status === 'all' ? undefined : status}
+        branchId={isAdmin && selectedBranchId ? selectedBranchId : undefined}
+        branchName={selectedBranch?.name}
+        showMessage={(message, severity) => setSnackbar({ message, severity })}
+      />
+
+      <Snackbar
+        open={!!snackbar}
+        autoHideDuration={5000}
+        onClose={() => setSnackbar(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+      >
+        <Alert severity={snackbar?.severity} onClose={() => setSnackbar(null)} variant='filled'>
+          {snackbar?.message}
+        </Alert>
+      </Snackbar>
     </>
   )
 }

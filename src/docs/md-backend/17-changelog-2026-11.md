@@ -1,5 +1,114 @@
 # Cambios en `develop` — noviembre de 2026
 
+## 26 de noviembre — Excel de stock: arreglado y con depósito + piso
+
+| # | Cambio | Impacto en el front | Detalle |
+|---|---|---|---|
+| 1 | `GET /variants/export/exel` y `GET /variants/export/stock-critico` daban **`500`** (error de SQL) para cualquier rol y sucursal. Arreglado (hotfix `bcbfd3f`) | Ninguno | — |
+| 2 | `GET /variants/export/exel` es ahora el **inventario general**: ignora `branchId` y suma **depósito + piso de todas las tiendas, sin la bodega principal** (antes: una sucursal, solo lo vendible en piso). Se restan las ventas en curso; lo que está en camino (entre tiendas o desde la bodega) no cuenta hasta que se recibe. El título dice "Sucursal: Todas las tiendas (sin la bodega principal)". Un MANAGER también ve el total de la empresa | Quitar el selector de sucursal de este botón (si se manda `branchId`, se ignora) | [06](06-inventory-and-warehouse.md) |
+
+**Qué se rompe:** nada (un `branchId` enviado se ignora).
+
+## 24 de noviembre (2) — dos clases de pedido: para un cliente o para la tienda
+
+Un pedido entre sucursales es **para un cliente** (siempre se cobra al
+pedir, con sus datos) o un **pedido para la tienda** (sin cobro y sin
+cliente). Desaparece el "pedido para un cliente sin cobro" y, con él, los
+"días de apartado". **Reemplaza** a la entrada de más abajo ("pedidos sin
+cliente no apartan la prenda"). Detalle en
+[11](11-central-warehouse-and-branch-transfers.md) §5.3–5.6,
+[13](13-prepaid-branch-requests.md) §2 y §7 y
+[15](15-replenishments-and-transfer-stages.md) §4.4 y §6 (ya actualizados).
+
+| # | Cambio | Impacto en el front | Detalle |
+|---|---|---|---|
+| 1 | `POST /branch-transfers/requests` **sin `paymentType`** (reposición): mandar `customerName`, `customerPhone` o `customerCi` (con texto o `""`) → **`400`** `… los datos del cliente solo van en un pedido para un cliente (con paymentType)…`. Con `paymentType` no cambia nada (los tres obligatorios) | Formulario "Nuevo pedido": selector **"¿Es para un cliente?"**. No → sin cobro y **sin enviar** los campos del cliente. Sí → cotizar, cobro y datos del cliente | [11](11-central-warehouse-and-branch-transfers.md) §5.3 |
+| 2 | Un **pedido para la tienda** recibido no espera a nadie: `pickupDeadline` y `holdUntil` en `null`, la prenda libre para la venta, etapa **`received` · Recibido** (antes "Esperando al cliente" / "Plazo vencido"), sin botones. No aparece en `awaitingPickup` ni suma en `pending-count.awaitingPickup` | Nada, si se usa `stage`/`allowedActions` | [15](15-replenishments-and-transfer-stages.md) §4.4 |
+| 3 | Venta del POS con `branchTransferId` de un pedido para la tienda → **`409`** `El pedido #N es un pedido para la tienda (sin cobro): no se retira…` | Mostrar el mensaje; vender sin `branchTransferId`. En el aviso "¿Es el pedido #N?" (`awaitingPickup=true&variantIds=`) ya no aparecen pedidos para la tienda | [11](11-central-warehouse-and-branch-transfers.md) §5.4 |
+| 4 | `POST /branch-transfers/pickup/:id`: solo **`{ "status": "not_picked_up", "note" }`**, con **`note` obligatoria** (el cliente pierde el anticipo). `"picked_up"` y `orderId` → `400` | Quitar el "Retirado a mano" (enlazar venta); pedir el motivo en "No retirado" | [11](11-central-warehouse-and-branch-transfers.md) §5.4, [13](13-prepaid-branch-requests.md) §7 |
+| 5 | La acción **`linkPickupSale`** ya no existe en `allowedActions` | Borrar su botón | [15](15-replenishments-and-transfer-stages.md) §4.1 |
+| 6 | **`branchRequestHoldDays` se quitó** de `GET /settings` y `PATCH /settings` (mandarlo → `400 property branchRequestHoldDays should not exist`). Queda solo `branchRequestPickupDays` = días de reserva del pedido para un cliente | Pantalla de configuración: un solo campo, "Días de reserva del pedido" | [13](13-prepaid-branch-requests.md) §2 |
+| 7 | Campo nuevo **`forCustomer`** en cada traslado (listado, detalle y respuesta de cada acción): `true` = pedido para un cliente | Etiqueta "Para un cliente" / "Para la tienda" | [15](15-replenishments-and-transfer-stages.md) §4 |
+| 8 | Filtro nuevo **`forCustomer=true\|false`** en `GET /branch-transfers` (implica `type=branch_request`) | Pestañas "Para clientes" / "Para la tienda" | [11](11-central-warehouse-and-branch-transfers.md) §6 |
+| 9 | `GET /branch-transfers/pickup-stats` cuenta solo pedidos para un cliente (`notPickedUp` = perdieron el anticipo) | Nada (misma forma) | [11](11-central-warehouse-and-branch-transfers.md) §5.6 |
+| 10 | Al desplegar, los pedidos **sin cobro** ya recibidos que tenían datos del cliente pasan a ser pedidos para la tienda (sin plazo ni apartado). Sus datos del cliente y `pickupStatus` quedan como historia | Nada | — |
+| 11 | `POST /branch-transfers/receive/:id`: un **pedido para la tienda** acepta `location` (`"sales_floor"` por defecto, como antes, o `"warehouse"`), igual que los envíos de la central; queda en `receivedLocation` y "apareció en destino" vuelve ahí. Un pedido **para un cliente** sigue entrando siempre al piso: mandar `location` → `400 Un pedido para un cliente entra siempre al piso: no se elige la ubicación` (antes el mensaje decía "Un pedido entre sucursales…") | En "Por recibir", selector de ubicación (Depósito / Piso) también en pedidos para la tienda, y **mandar siempre `location`** (no depender del valor por defecto, que cambia según el tipo) | [11](11-central-warehouse-and-branch-transfers.md) §3 |
+| 12 | **Nombres**: a la clase sin cobro se la llama **"pedido para la tienda"** ("reposición" queda solo para la de la central, `replenishment`). Mensajes: `El pedido #N es un pedido para la tienda (sin cobro): no se retira…`, `… un pedido para la tienda no lleva cliente`, `El pedido #N no se cobra: es un pedido para la tienda (sin anticipo)` (antes `… es un traspaso sin anticipo`) | Usar los mismos nombres en pantalla: "Para un cliente" / "Para la tienda" | — |
+
+**Qué se rompe:**
+- La pantalla de configuración, si sigue mandando `branchRequestHoldDays` en
+  el `PATCH /settings` (`400`).
+- El formulario de pedido, si manda los campos del cliente vacíos (`""`) o
+  con datos sin `paymentType` (`400`).
+- "Retirado a mano" (`pickup` con `picked_up`) y "No retirado" sin nota
+  (`400`).
+
+- [ ] Configuración: quitar "días de apartado"; renombrar el otro a "Días de
+      reserva del pedido".
+- [ ] Nuevo pedido: selector "¿Es para un cliente?" (no → sin cobro ni datos
+      del cliente; sí → cotizar + cobro + datos obligatorios).
+- [ ] "No retirado": pedir el motivo (obligatorio) y confirmar "el cliente
+      pierde Bs X".
+- [ ] Quitar el botón `linkPickupSale` / "Retirado a mano".
+- [ ] "Por recibir": selector de ubicación también en pedidos para la
+      tienda; mandar siempre `location`.
+- [ ] (Opcional) Pestañas "Para clientes" / "Para la tienda" con
+      `forCustomer`; etiqueta con `forCustomer` en el listado.
+- [ ] Vista única de traslados para cajeros y admin (recomendada):
+      [15](15-replenishments-and-transfer-stages.md) §6. Resumen de una
+      página al inicio de [11](11-central-warehouse-and-branch-transfers.md).
+
+## 24 de noviembre — pedidos sin cliente no apartan la prenda
+
+> **Reemplazado** por la entrada de arriba: ya no existe el pedido sin cobro
+> con datos del cliente, así que "cargar un dato del cliente para que aparte"
+> ya no aplica.
+
+| # | Cambio | Impacto en el front | Detalle |
+|---|---|---|---|
+| 1 | Un pedido entre sucursales **sin cobro y sin datos del cliente** (`customerName`, `customerPhone` y `customerCi` en `null`) se recibe con `holdUntil: null`: la prenda entra al piso **libre para la venta** (antes quedaba apartada `branchRequestHoldDays` días y el POS no la mostraba como disponible). Los ya recibidos así se liberan al desplegar | Al crear un pedido sin cobro para un cliente, **cargar al menos un dato del cliente** si se quiere que la prenda quede apartada. Si `holdUntil` es `null`, no mostrar "apartado hasta" | [11](11-central-warehouse-and-branch-transfers.md) §5.5, [13](13-prepaid-branch-requests.md) §2 |
+
+**Qué se rompe:** nada. El pedido sigue figurando en "pedidos recibidos"
+hasta `pickupDeadline`, como antes.
+
+- [x] ~~Formulario de pedido sin cobro: aclarar que sin datos del cliente
+      la prenda no queda apartada.~~ (reemplazado por la entrada de arriba)
+
+## 19 de noviembre — aviso de ventas en línea por despachar
+
+| # | Cambio | Impacto en el front | Detalle |
+|---|---|---|---|
+| 1 | Endpoint nuevo **`GET /orders/pending-count`** (A, S, M, C): ventas online pagadas y sin enviar (`PAID`) → `toShip`, `toShipFedex`, `fedexNeedsNewTracking`, `oldestPaidAt` y `orderIds` (la de pago más antiguo primero). MANAGER/CASHIER: su sucursal; ADMIN/SUPERVISOR: `?branchId` o todas | Badge "Por despachar" consultado cada ~30 s, como el de traslados; al hacer clic, redirigir con `orderIds` | [05](05-orders-lifecycle-and-pos.md) §Aviso de ventas en línea por despachar |
+
+**Qué se rompe:** nada.
+
+- [ ] Badge "Por despachar" con `toShip` (polling ~30 s).
+- [ ] Clic: una sola → detalle; varias → listado `type=online&status=paid`.
+- [ ] Alerta aparte si `fedexNeedsNewTracking` > 0.
+
+## 19 de noviembre — Excel de cajas y totales por medio de pago en el de ventas
+
+| # | Cambio | Impacto en el front | Detalle |
+|---|---|---|---|
+| 1 | Endpoint nuevo **`GET /dailyCash/export/exel`** (A, S): Excel de cajas con filtros `branchId` (sin él = todas), `status`, `userId`, `startDate`, `endDate` (fecha de apertura). Hoja "Cajas" (una fila por caja + totales) y hoja "Gastos y retiros" | Botón "Exportar Excel" en el historial de cajas del admin, con los filtros de la pantalla + rango de fechas | [07](07-branches-daily-cash-billing.md) §Historial |
+| 2 | `GET /orders/export/exel`: al final, **TOTAL EFECTIVO / QR / TARJETA (POS) / TARJETA ONLINE** antes de "TOTAL DE VENTAS" (suman exactamente el total). Una venta editada cuenta con el medio de pago de la original, y su "Tipo Pago" también muestra el de la original | Ninguno (mismo endpoint y mismo archivo) | — |
+| 3 | En los Excel, la medianoche se muestra como `00:00:00` (antes salía `24:00:00`) | Ninguno | — |
+
+**Qué se rompe:** nada.
+
+- [ ] Botón de exportar en el historial de cajas (admin/supervisor).
+
+## 19 de noviembre — buscador por número en el listado de traslados
+
+| # | Cambio | Impacto en el front | Detalle |
+|---|---|---|---|
+| 1 | `GET /branch-transfers?search=` busca **solo por el número del traslado**, exacto (`33` o `#33` → solo el 33). Cualquier otro texto → lista vacía. Antes también buscaba (sin documentar) por cliente y producto, y con `33` traía además los de teléfono/CI con "33" | Cuadro de búsqueda numérico en el listado de pedidos / envíos; combinable con los demás filtros | [11](11-central-warehouse-and-branch-transfers.md) §6 |
+
+**Qué se rompe:** solo si el front ya buscaba por nombre, teléfono, CI o
+producto en este listado: eso deja de traer resultados.
+
+- [ ] Buscador por número en el listado de traslados (`search`).
+
 ## 10 de noviembre — fechas de los descuentos de temporada
 
 Editar un descuento de temporada no validaba las fechas: se podía dejar sin

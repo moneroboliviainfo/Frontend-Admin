@@ -21,6 +21,7 @@ import Tooltip from '@mui/material/Tooltip'
 
 import CustomTextField from '@core/components/mui/TextField'
 import TransferSearchField, { transferSearchParams } from '@/components/filters/TransferSearchField'
+import RequestPurposeChip from '@/views/Dashboard/central-warehouse/RequestPurposeChip'
 import tableStyles from '@core/styles/table.module.css'
 import { useBranchContext } from '@/contexts/BranchContext'
 import { useDeclareBranchScope } from '@/contexts/BranchScopeContext'
@@ -58,6 +59,10 @@ const AdminRequestsTable = () => {
 
   // Numero de pedido: mientras hay uno, los demas filtros no se mandan
   const [search, setSearch] = useState('')
+
+  // Las dos clases de pedido: para un cliente (cobrado, se aparta y lo retira)
+  // o para la tienda (sin cobro, entra al stock). 'all' = las dos
+  const [purpose, setPurpose] = useState<'all' | 'customer' | 'branch'>('all')
   const [details, setDetails] = useState<BranchTransfer | null>(null)
   const [action, setAction] = useState<{ kind: ActionKind; transfer: BranchTransfer } | null>(null)
   const [snackbar, setSnackbar] = useState<{ message: string; severity: 'success' | 'error' } | null>(null)
@@ -75,6 +80,7 @@ const AdminRequestsTable = () => {
       ? transferSearchParams(search)
       : {
           ...(status !== 'all' && { status }),
+          ...(purpose === 'all' ? {} : { forCustomer: purpose === 'customer' }),
 
           // Con una sucursal salen los pedidos donde es origen o destino
           ...(!todasLasSucursales && selectedBranchId ? { branchId: selectedBranchId } : {}),
@@ -117,6 +123,22 @@ const AdminRequestsTable = () => {
               setPage(1)
             }}
           />
+
+          <CustomTextField
+            select
+            label='Para'
+            value={purpose}
+            disabled={!!search}
+            onChange={e => {
+              setPurpose(e.target.value as 'all' | 'customer' | 'branch')
+              setPage(1)
+            }}
+            className='max-sm:is-full sm:is-[190px]'
+          >
+            <MenuItem value='all'>Todos</MenuItem>
+            <MenuItem value='customer'>Para un cliente</MenuItem>
+            <MenuItem value='branch'>Para la tienda</MenuItem>
+          </CustomTextField>
 
           <FormControlLabel
             control={
@@ -242,9 +264,12 @@ const AdminRequestsTable = () => {
                       className='hover:bg-[var(--mui-palette-action-hover)]'
                     >
                       <td>
-                        <Typography variant='body2' className='font-medium'>
-                          #{transfer.id}
-                        </Typography>
+                        <Box className='flex flex-wrap items-center gap-2'>
+                          <Typography variant='body2' className='font-medium'>
+                            #{transfer.id}
+                          </Typography>
+                          <RequestPurposeChip transfer={transfer} />
+                        </Box>
                         <Typography variant='caption' color='text.secondary'>
                           {prendas(transferUnits(transfer))} en {variantes(transfer.items.length)}
                         </Typography>

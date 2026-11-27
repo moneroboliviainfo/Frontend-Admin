@@ -103,8 +103,9 @@ const RequestFromBranchModal = ({ target, onClose, onAwaitingQr, showMessage }: 
         items: [{ variantId: target.variantSizeId, quantity: parsed }],
         ...(charges && { paymentType, expectedTotal: Number(quotedTotal) }),
 
-        // Para sucursal no lleva cliente aunque se haya escrito antes de cambiar la opcion:
-        // sin cliente y sin cobro es lo que identifica a un pedido de reposicion entre tiendas
+        // Un pedido para la tienda no lleva cliente aunque se haya escrito
+        // antes de cambiar la opcion: mandar esos campos sin `paymentType` da
+        // 400 desde el 24/11/2026
         ...(charges && customerName.trim() && { customerName: customerName.trim() }),
         ...(charges && customerPhone.trim() && { customerPhone: customerPhone.trim() }),
         ...(charges && customerCi.trim() && { customerCi: customerCi.trim() })
@@ -249,13 +250,13 @@ const RequestFromBranchModal = ({ target, onClose, onAwaitingQr, showMessage }: 
                     setQuotedTotal(null)
                   }}
                 >
-                  <ToggleButton value='restock'>Para sucursal</ToggleButton>
+                  <ToggleButton value='restock'>Para la tienda</ToggleButton>
                   <ToggleButton value='customer'>Para un cliente</ToggleButton>
                 </ToggleButtonGroup>
                 <Typography variant='caption' color='text.secondary'>
                   {purpose === 'customer'
                     ? 'El cliente paga la prenda completa ahora. Al retirarla solo abona lo que lleve de más.'
-                    : 'Mercadería para vender en su sucursal. No se cobra nada.'}
+                    : 'Mercadería para vender en su tienda. No se cobra nada y al llegar queda a la venta.'}
                 </Typography>
               </Box>
 

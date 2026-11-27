@@ -58,6 +58,12 @@ export interface BranchTransfer {
 
   // true = envio de la central que pidio la tienda (reposicion)
   replenishment?: boolean
+
+  // Desde el 24/11/2026. Solo en pedidos entre sucursales: true = para un
+  // CLIENTE (siempre cobrado, con sus datos, se aparta y se retira);
+  // false = pedido para la tienda (sin cobro ni cliente, entra al stock).
+  // En los otros tipos de traslado viene false
+  forCustomer?: boolean
   status: BranchTransferStatus
   discrepancyStatus: DiscrepancyStatus
 
@@ -133,7 +139,6 @@ export type TransferAction =
   | 'generateQr'
   | 'pickupInPos'
   | 'markNotPickedUp'
-  | 'linkPickupSale'
   | 'addVariants'
   | 'removeVariant'
 
@@ -191,12 +196,13 @@ export interface DispatchRequest {
   note?: string
 }
 
+// Desde el 24/11/2026 este endpoint SOLO marca "no retirado": el retiro se
+// hace vendiendo en el POS con `branchTransferId` (para descontar el
+// anticipo). Mandar `picked_up` u `orderId` da 400, y la nota es obligatoria
+// porque el cliente pierde lo que pago
 export interface PickupRequest {
-  status: 'picked_up' | 'not_picked_up'
-
-  // Obligatorio con picked_up: la venta de esta tienda que se lo lleva
-  orderId?: number
-  note?: string
+  status: 'not_picked_up'
+  note: string
 }
 
 // Disponibilidad de una talla en cada tienda (no incluye la bodega principal)
@@ -257,6 +263,10 @@ export interface BranchTransferListParams {
 
   // true = solo reposiciones, false = sin reposiciones, omitido = todo
   replenishment?: boolean
+
+  // Solo pedidos entre sucursales (implica type=branch_request): true = los de
+  // un cliente, false = los que la tienda pidio para su stock
+  forCustomer?: boolean
   variantIds?: string
 
   // Solo ADMIN/SUPERVISOR; acepta la bodega central

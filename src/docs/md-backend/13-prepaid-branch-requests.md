@@ -11,8 +11,11 @@ Swagger (`/api/docs`, tags *Branch Transfers*, *Payments - QR* y *Settings*).
 
 ## 1. En 30 segundos
 
-- Un pedido entre sucursales **puede cobrarse al pedir** (opcional). Sin
-  cobro es el traspaso de siempre.
+- Desde el 24/11 hay **dos clases de pedido** entre sucursales: **para un
+  cliente** = siempre **cobrado al pedir**, con los datos del cliente
+  obligatorios; **pedido para la tienda** = sin cobro y sin cliente (ver
+  [11 §5.3](11-central-warehouse-and-branch-transfers.md)). No existe el
+  pedido para un cliente sin cobro. En la respuesta: `forCustomer`.
 - Lo cobrado es un **anticipo**: **no es una venta y no se factura**. Entra
   en la caja de **quien lo cobra** en la tienda que pide (A) — caja por
   usuario, ver [07](07-branches-daily-cash-billing.md).
@@ -31,35 +34,34 @@ Swagger (`/api/docs`, tags *Branch Transfers*, *Payments - QR* y *Settings*).
 
 ---
 
-## 2. Configuración: plazos (`/settings`)
+## 2. Configuración: plazo de reserva (`/settings`)
 
-Los días de retiro y de apartado ya **no son variables de entorno**: se
-editan desde el admin.
+Un solo valor, editable desde el admin: los días que un pedido para un
+cliente queda **apartado y esperando al cliente** desde que A lo recibe.
+(`branchRequestHoldDays` se **quitó** el 24/11: ver el changelog
+[17](17-changelog-2026-11.md).)
 
 ```
 GET /settings                      (ADMIN, SUPERVISOR, MANAGER, CASHIER)
 → {
     "id": 1,
-    "branchRequestPickupDays": 3,   // plazo para que el cliente retire
-    "branchRequestHoldDays": 3,     // días que la prenda queda apartada (pedidos SIN cobro)
+    "branchRequestPickupDays": 3,   // plazo de reserva y retiro del pedido para un cliente
     "updatedAt": "...",
     "updatedBy": { "id": 1, "name": "admin" } | null
   }
 
 PATCH /settings                    (ADMIN, SUPERVISOR)
-{ "branchRequestPickupDays?": 7, "branchRequestHoldDays?": 3 }
+{ "branchRequestPickupDays": 7 }
 → igual que GET
 ```
 
-- `branchRequestPickupDays`: de 1 a 365. `branchRequestHoldDays`: de 0 a 365
-  (`0` = sin apartado).
-- El apartado **no puede superar** al plazo de retiro:
-  `400 Los días de apartado (5) no pueden superar el plazo de retiro (3)`.
+- `branchRequestPickupDays`: de 1 a 365.
 - Body vacío → `400 No hay nada que actualizar`.
-- **Se aplican a los pedidos que se reciban desde ahora.** Cada pedido guarda
-  sus fechas al recibirse (`pickupDeadline`, `holdUntil`); cambiar la
-  configuración no mueve los pedidos ya recibidos. Mostralo así en la
-  pantalla de configuración.
+- Mandar `branchRequestHoldDays` → **`400 property branchRequestHoldDays
+  should not exist`**: sacarlo del formulario.
+- **Se aplica a los pedidos que se reciban desde ahora.** Cada pedido guarda
+  su fecha al recibirse (`pickupDeadline`); cambiar la configuración no mueve
+  los pedidos ya recibidos. Mostralo así en la pantalla de configuración.
 
 ### Cómo se cuentan los días
 
@@ -67,10 +69,11 @@ PATCH /settings                    (ADMIN, SUPERVISOR)
 - El plazo vence a las **23:59 hora de Bolivia** del último día.
 - Ejemplo: recibido el **lunes** (a cualquier hora) con 3 días → vence el
   **jueves a las 23:59**.
-- **No calcules fechas en el front**: usá `pickupDeadline` y `holdUntil` de
-  la respuesta.
-- Un pedido **cobrado** aparta la prenda **todo el plazo de retiro**
-  (`holdUntil = pickupDeadline`), sin importar `branchRequestHoldDays`.
+- **No calcules fechas en el front**: usá `pickupDeadline` de la respuesta.
+- La prenda queda apartada **todo el plazo** (`holdUntil` = `pickupDeadline`,
+  mismo valor).
+- Una **pedido para la tienda** no tiene plazo (`pickupDeadline` y
+  `holdUntil` en `null`): la prenda queda libre para la venta al recibirla.
 
 ---
 
@@ -118,10 +121,11 @@ POST /branch-transfers/requests             (MANAGER, CASHIER)
 ```
 
 Reglas:
-- **Sin `paymentType`** = sin cobro (traspaso). Nombre, teléfono y CI son
-  **opcionales**, pero si los mandás no pueden venir vacíos.
-- **Con `paymentType`**: `expectedTotal`, `customerName`, `customerPhone` y
-  `customerCi` son **obligatorios**.
+- **Con `paymentType`** (pedido para un cliente): `expectedTotal`,
+  `customerName`, `customerPhone` y `customerCi` son **obligatorios**.
+- **Sin `paymentType`** = pedido para la tienda: **no** se mandan los
+  datos del cliente (alguno con valor, o `""` → `400 customerName: los
+  datos del cliente solo van en un pedido para un cliente…`).
 - **Quien cobra tiene que tener su caja abierta** (caja por usuario, ver
   [07](07-branches-daily-cash-billing.md)); con QR también, porque el QR se
   genera enseguida desde su caja.
@@ -185,7 +189,7 @@ Errores:
 | Error | Cuándo |
 |---|---|
 | `404 Pedido #N no encontrado` | no existe o no lo pidió tu tienda |
-| `409 El pedido #N no se cobra: es un traspaso sin anticipo` | pedido sin cobro |
+| `409 El pedido #N no se cobra: es un pedido para la tienda (sin anticipo)` | pedido sin cobro |
 | `409 El anticipo del pedido #N ya se pagó` | ya está pagado (también los de efectivo/tarjeta) |
 | `409 No se puede generar el QR: el traslado #N fue anulado` | lo anularon |
 | `409 No tienes una caja abierta: ábrela para generar el QR del anticipo` | quien genera no tiene su caja abierta |
@@ -366,10 +370,9 @@ POST /orders/in-store  { "items": "<jwt>", "payment_type": "cash" | "card" | "qr
 
 ### 6.4 Retiro manual
 
-`POST /branch-transfers/pickup/:id` con `picked_up` **no funciona** para un
-pedido cobrado:
-`409 El pedido #N se cobró al pedir: el retiro se hace con la venta enlazada al pedido (para descontar el anticipo), no a mano`.
-`not_picked_up` sí funciona (ver 7).
+No existe: el retiro lo marca **solo** la venta enlazada (para descontar el
+anticipo). `POST /branch-transfers/pickup/:id` acepta únicamente
+`status: "not_picked_up"` (ver 7); `picked_up` → `400`.
 
 ---
 
@@ -383,9 +386,15 @@ Pasado `pickupDeadline` sin una venta de retiro vigente:
   `409 El plazo de retiro del pedido #N venció: el anticipo se perdió. Si el cliente igual quiere la prenda, véndela sin enlazar el pedido`.
   Si el cliente igual la quiere, se le vende **sin** `branchTransferId`, a
   precio normal.
-- Marcar **"no retirado"** (`pickup` con `not_picked_up`) antes del plazo
-  también hace perder el anticipo y libera la prenda al instante. Confirmalo
-  con el cajero ("el cliente pierde Bs X").
+- Marcar **"no retirado"** antes del plazo también hace perder el anticipo y
+  libera la prenda al instante. Confirmalo con el cajero ("el cliente pierde
+  Bs X") y pedí el motivo, que es **obligatorio**:
+  ```
+  POST /branch-transfers/pickup/:id
+  { "status": "not_picked_up", "note": "Avisó que ya no lo quiere" }
+  ```
+  Sin `note` (o vacía) → `400`. Pasado el plazo ya no hace falta (y da
+  `409`): se perdió solo.
 - Si al pedido no le llegó nada (todo se devuelve), `advanceForfeited` queda
   en `false`: no hay nada que perder.
 - Lo pendiente de devolver (faltantes) **se sigue debiendo** aunque el
@@ -433,7 +442,8 @@ Además de lo de 11 §6:
   "qrIds": ["990000501"],          // QR de BNB generados (solo QR)
   "qrExpiresAt": "...",            // apartado en B mientras espera el pago
   "pickupDeadline": "...",         // fijado al recibir (sección 2)
-  "holdUntil": "...",
+  "holdUntil": "...",              // = pickupDeadline
+  "forCustomer": true,             // pedido para un cliente (cobrado); false = pedido para la tienda
   "pickupOrder": { "id": 120, "status": "sent", "expiresAt": null },  // venta de retiro
   "payments": [ { "id": 1, "type": "advance", "amount": "850.00", "paymentType": "qr", "note": null, "createdAt": "...", "createdBy": null } ],
   // calculados en la respuesta:
@@ -447,21 +457,24 @@ Además de lo de 11 §6:
 }
 ```
 
-Filtros nuevos del listado: `status=pending_payment`, `pendingRefund=true`.
+Filtros nuevos del listado: `status=pending_payment`, `pendingRefund=true`,
+`forCustomer=true|false` (desde el 24/11).
 
 ---
 
 ## 10. Pantallas sugeridas
 
 **ADMIN / SUPERVISOR**
-- **Configuración → Pedidos entre sucursales**: plazo de retiro y días de
-  apartado, con la aclaración "aplica a los pedidos que se reciban desde
-  ahora" y quién lo cambió por última vez.
+- **Configuración → Pedidos entre sucursales**: un solo campo, "Días de
+  reserva del pedido" (`branchRequestPickupDays`), con la aclaración "aplica
+  a los pedidos que se reciban desde ahora" y quién lo cambió por última vez.
 
 **MANAGER / CASHIER (tienda A)**
-- **Nuevo pedido**: elegir tienda y prendas → **Cotizar** → mostrar total y
-  disponible → elegir cobro (sin cobro / efectivo / tarjeta / QR) → datos
-  del cliente (obligatorios con cobro) → crear.
+- **Nuevo pedido**: elegir tienda y prendas → **"¿Es para un cliente?"**
+  - **No** (reposición): crear sin cobro ni datos del cliente.
+  - **Sí**: **Cotizar** → mostrar total y disponible → elegir cobro
+    (efectivo / tarjeta / QR) → datos del cliente (los tres obligatorios) →
+    crear.
   - Con QR: pantalla de espera con el QR, polleando el pedido; botones
     "Generar otro QR" y "Anular" cuando venza.
 - **Mis pedidos**: columnas de cobro (anticipo, pagado / esperando pago /

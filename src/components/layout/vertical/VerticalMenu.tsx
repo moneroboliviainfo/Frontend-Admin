@@ -19,6 +19,7 @@ import { useUserRole } from '@/hooks/useUserRole'
 import { pendingReviewHint, replenishmentsHint, useCentralWarehouseAlerts } from '@/hooks/useCentralWarehouseAlerts'
 import { toReceiveHint, useInventoryAlerts } from '@/hooks/useInventoryAlerts'
 import { requestsReviewHint, storeRequestsHint, useBranchRequestAlerts } from '@/hooks/useBranchRequestAlerts'
+import { toShipHint, useOrdersAlerts } from '@/hooks/useOrdersAlerts'
 
 // Component Imports
 import CustomChip from '@core/components/mui/Chip'
@@ -62,6 +63,7 @@ const VerticalMenu = ({ scrollMenu }: Props) => {
   const { pendingReview, replenishmentsPending } = useCentralWarehouseAlerts()
   const { toReceive } = useInventoryAlerts()
   const requests = useBranchRequestAlerts()
+  const { toShip } = useOrdersAlerts()
 
   // Un aviso por menu. Todos en ambar: significan lo mismo —algo espera una
   // accion del admin— y el color de la marca cambia con la sucursal elegida,
@@ -73,21 +75,46 @@ const VerticalMenu = ({ scrollMenu }: Props) => {
     '/branch-requests': {
       count: requests.total,
       hint: requests.pendingReview > 0 ? requestsReviewHint(requests.pendingReview) : storeRequestsHint(requests)
-    }
+    },
+
+    // Ventas en linea pagadas sin despachar. Va en el hijo, no en "Ventas": el
+    // padre tambien tiene el POS y la facturacion, que no esperan nada
+    '/sales/list/': { count: toShip, hint: toShipHint(toShip) }
   }
 
-  const menuData = verticalMenuData(role, isBillingOnly).map(item => {
-    const aviso = 'href' in item && item.href ? avisos[item.href] : undefined
+  const chipDe = (count: number, hint: string) => (
+    <Tooltip title={hint} placement='right' arrow>
+      <CustomChip label={count} size='small' round='true' variant='tonal' color='warning' />
+    </Tooltip>
+  )
+
+  const conAviso = (item: any) => {
+    const aviso = item.href ? avisos[item.href] : undefined
 
     if (!aviso || aviso.count === 0) return item
 
+    return { ...item, suffix: chipDe(aviso.count, aviso.hint) }
+  }
+
+  // Los avisos van en el hijo (Ventas → Listar Ventas) y tambien en el padre:
+  // con el submenu cerrado, que es como esta casi siempre, el del hijo no se ve.
+  // El padre suma lo de sus hijos
+  const menuData = verticalMenuData(role, isBillingOnly).map((item: any) => {
+    if (!Array.isArray(item.children)) return conAviso(item)
+
+    const deLosHijos = item.children
+      .map((child: any) => (child.href ? avisos[child.href] : undefined))
+      .filter((aviso: any) => aviso && aviso.count > 0)
+
+    const total = deLosHijos.reduce((suma: number, aviso: any) => suma + aviso.count, 0)
+    const children = item.children.map(conAviso)
+
+    if (total === 0) return { ...item, children }
+
     return {
       ...item,
-      suffix: (
-        <Tooltip title={aviso.hint} placement='right' arrow>
-          <CustomChip label={aviso.count} size='small' round='true' variant='tonal' color='warning' />
-        </Tooltip>
-      )
+      children,
+      suffix: chipDe(total, deLosHijos.map((aviso: any) => aviso.hint).join(' '))
     }
   })
 

@@ -373,7 +373,7 @@ GET /stock-transfers?limit=&page=&branchId=(solo ADMIN/SUPERVISOR)
 ```
 GET /variants/dashboard/bestsellers?branchId=
 GET /variants/dashboard/lowStock?branchId=        (sobre el TOTAL, depósito+piso; acepta la bodega)
-GET /variants/export/exel?branchId=               (Excel, stock vendible; en la bodega, su depósito)
+GET /variants/export/exel                         (Excel, inventario general: depósito+piso de TODAS las tiendas, sin la bodega; ignora branchId)
 GET /variants/export/stock-critico?branchId=      (Excel, sobre el TOTAL; acepta la bodega)
 GET /variants/export/transactions/exel?branchId=  (Excel, kardex completo con usuario y ubicación; acepta la bodega)
 GET /variants/export/total-sales/exel?branchId=

@@ -83,6 +83,7 @@ export const filterMenuByRole = (
       'Reposiciones',
       'PEDIDOS ENTRE SUCURSALES',
       'Pedidos',
+      'Traslados',
       'SIAT'
     ]
 
@@ -161,6 +162,7 @@ export const canAccessRoute = (role: Role | null, route: string, isBillingOnly =
       '/receptions',
       '/replenishments',
       '/branch-requests',
+      '/transfers',
       '/siat'
     ]
 

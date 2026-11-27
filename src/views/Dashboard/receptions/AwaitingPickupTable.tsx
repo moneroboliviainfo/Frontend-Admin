@@ -55,7 +55,7 @@ const AwaitingPickupTable = () => {
     try {
       await markPickup.mutateAsync({
         transferId: target.id,
-        data: { status: 'not_picked_up', ...(note.trim() && { note: note.trim() }) }
+        data: { status: 'not_picked_up', note: note.trim() }
       })
 
       setSnackbar({ message: `Pedido #${target.id} marcado como no retirado`, severity: 'success' })
@@ -66,9 +66,10 @@ const AwaitingPickupTable = () => {
     }
   }
 
-  // El back exige el motivo cuando marcarlo le hace perder el anticipo al
-  // cliente: queda como constancia de por que se perdio esa plata.
-  const notaObligatoria = !!target?.advancePaidAt && !target?.advanceForfeited
+  // El motivo es obligatorio SIEMPRE desde el 24/11/2026: todo pedido para un
+  // cliente se cobra al encargarlo, asi que marcarlo no retirado siempre le
+  // hace perder plata y la nota queda como constancia de por que
+  const pierdeElAnticipo = !!target?.advancePaidAt && !target?.advanceForfeited
 
   return (
     <>
@@ -163,6 +164,8 @@ const AwaitingPickupTable = () => {
                       )}
                     </td>
                     <td>
+                      {/* Un solo plazo: `holdUntil` trae la misma fecha y
+                          quedo por compatibilidad (doc 15 §4.6) */}
                       <Chip
                         label={`Retira hasta ${formatDay(transfer.pickupDeadline)}`}
                         size='small'
@@ -170,7 +173,7 @@ const AwaitingPickupTable = () => {
                         color='warning'
                       />
                       <Typography variant='caption' color='text.secondary' sx={{ display: 'block', mt: 1 }}>
-                        Apartado hasta {formatDay(transfer.holdUntil)}
+                        Apartado para él hasta esa fecha
                       </Typography>
                     </td>
                     <td>
@@ -196,7 +199,7 @@ const AwaitingPickupTable = () => {
           </Alert>
 
           {/* Si pago un anticipo y todavia no lo perdio, marcarlo aca se lo hace perder */}
-          {notaObligatoria && (
+          {pierdeElAnticipo && (
             <Alert severity='error' sx={{ mb: 4 }}>
               El cliente <strong>pierde los {money(target.advanceAmount)}</strong> que pagó al encargar el pedido.
               Confírmelo con él antes de marcarlo.
@@ -207,12 +210,18 @@ const AwaitingPickupTable = () => {
             fullWidth
             multiline
             rows={2}
-            label={notaObligatoria ? 'Motivo' : 'Motivo (opcional)'}
+            label='Motivo'
             placeholder='El cliente desistió del pedido'
             value={note}
             onChange={e => setNote(e.target.value)}
-            error={notaObligatoria && !note.trim()}
-            helperText={notaObligatoria && !note.trim() ? 'Queda como constancia de que perdió lo que pagó' : ''}
+            error={!note.trim()}
+            helperText={
+              !note.trim()
+                ? pierdeElAnticipo
+                  ? 'Obligatorio: queda como constancia de que perdió lo que pagó'
+                  : 'Obligatorio'
+                : ''
+            }
           />
         </DialogContent>
 
@@ -224,7 +233,7 @@ const AwaitingPickupTable = () => {
             onClick={handleNotPickedUp}
             variant='contained'
             color='error'
-            disabled={markPickup.isPending || (notaObligatoria && !note.trim())}
+            disabled={markPickup.isPending || !note.trim()}
             startIcon={markPickup.isPending ? <CircularProgress size={16} /> : undefined}
           >
             {markPickup.isPending ? 'Marcando...' : 'Confirmar'}

@@ -1,6 +1,7 @@
 import { apiClient } from '@/libs/axios'
 import type {
   DailyCash,
+  DailyCashExportParams,
   DailyCashListParams,
   DailyCashListResponse,
   OpenDailyCashRequest,
@@ -59,6 +60,17 @@ class DailyCashServiceClass {
   // admin, pero sin poder ver las de otros
   async getMyHistory(params: DailyCashListParams = {}): Promise<DailyCashListResponse> {
     const response = await apiClient.get<DailyCashListResponse>('/api/dailyCash/mine', { params })
+
+    return response.data
+  }
+
+  // Excel de las cajas (dos hojas: Cajas y Gastos y retiros). Solo A y S.
+  // Se descarga como blob, igual que el de ventas
+  async exportToExcel(params: DailyCashExportParams = {}): Promise<Blob> {
+    const response = await apiClient.get('/api/dailyCash/export/exel', {
+      params,
+      responseType: 'blob'
+    })
 
     return response.data
   }

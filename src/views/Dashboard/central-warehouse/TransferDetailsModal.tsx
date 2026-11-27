@@ -20,6 +20,7 @@ import LabelBatchDialog from '@/components/labels/LabelBatchDialog'
 import VariantQRModal from '@/views/Dashboard/products/add/components/VariantQRModal'
 import type { BranchTransfer, BranchTransferItem, ReviewOutcome } from '@/types/api/branchTransfer'
 import StageChip, { PendingReviewChip } from './StageChip'
+import RequestPurposeChip from './RequestPurposeChip'
 import { canDo, hasPendingReview, labelRowsOf, missingUnits, transferUnits } from './transfers'
 import { prendas, variantes } from './units'
 
@@ -164,6 +165,7 @@ const TransferDetailsModal = ({ transfer, onClose, onAction }: Props) => {
             {titleOf(transfer)} #{transfer.id}
           </span>
           <StageChip transfer={transfer} />
+          <RequestPurposeChip transfer={transfer} />
           {pendingReview && <PendingReviewChip />}
         </Box>
         <Typography variant='body2' color='text.secondary' sx={{ mt: 1 }}>
