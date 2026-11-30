@@ -23,7 +23,7 @@ POST /branch-transfers/returns
   stage "in_transit" — puede anular              ve "Por recibir" (returnsToReceive)
                                                  POST /branch-transfers/returns/:id/receive
                                                    → "received", entra al DEPÓSITO de la bodega
-                                                 (o anular / marcar perdido, como un envío)
+                                                 (o anular / marcar perdido, como una reposición)
 ```
 
 - **La crea solo la tienda** (MANAGER o CASHIER, con su sucursal fija). La
@@ -84,11 +84,11 @@ POST /branch-transfers/returns/:id/receive           (ADMIN, SUPERVISOR)
 | Acción | Quién | Endpoint | Qué pasa |
 |---|---|---|---|
 | Anular | la tienda que la hizo, o la central (con **nota obligatoria**) | `POST /branch-transfers/cancel/:id` | Solo en camino. Todo vuelve a la tienda, **a la ubicación de donde salió** |
-| Marcar perdido | ADMIN, SUPERVISOR | `POST /branch-transfers/mark-lost/:id` | Igual que un envío |
+| Marcar perdido | ADMIN, SUPERVISOR | `POST /branch-transfers/mark-lost/:id` | Igual que una reposición |
 | Revisar faltante | ADMIN, SUPERVISOR | `POST /branch-transfers/review/:id` | `found_at_destination` → depósito de la bodega; `found_at_origin` → vuelve a la tienda, a donde salió; `lost` → nada |
 
 Otra tienda que intente anularla → `403` ("Solo la tienda que hizo el
-pedido, la reposición o la devolución puede anularlo").
+pedido, el aviso o la devolución puede anularlo").
 
 ## 5. Etapa y acciones
 
@@ -116,7 +116,7 @@ Distinguilo por `type === "central_return"`.
 |---|---|
 | `returnsToReceive` | devoluciones en camino a la central. Sin `branchId` (central): todas. Para una tienda siempre `0` (su devolución en camino ya cuenta en `inTransit`) |
 
-**Contador de la central**: `replenishmentsPending + returnsToReceive + pendingReview`.
+**Contador de la central**: `replenishmentRequestsPending + returnsToReceive + pendingReview`.
 
 ## 7. Stock y kardex
 
@@ -142,5 +142,5 @@ Distinguilo por `type === "central_return"`.
   "Anular" mientras `allowedActions` lo incluya.
 - **Central — "Devoluciones por recibir"**: `type=central_return&status=in_transit`
   con badge `returnsToReceive`; el detalle muestra las líneas con el
-  formulario de recepción (mismo componente que recibir un envío, sin el
+  formulario de recepción (mismo componente que recibir una reposición, sin el
   selector de ubicación).

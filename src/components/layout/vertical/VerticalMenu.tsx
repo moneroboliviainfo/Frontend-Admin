@@ -16,9 +16,10 @@ import { Menu } from '@menu/vertical-menu'
 // Hook Imports
 import useVerticalNav from '@menu/hooks/useVerticalNav'
 import { useUserRole } from '@/hooks/useUserRole'
+import { usePendingCount } from '@/hooks/useBranchTransfers'
 import { pendingReviewHint, replenishmentsHint, useCentralWarehouseAlerts } from '@/hooks/useCentralWarehouseAlerts'
 import { toReceiveHint, useInventoryAlerts } from '@/hooks/useInventoryAlerts'
-import { requestsReviewHint, storeRequestsHint, useBranchRequestAlerts } from '@/hooks/useBranchRequestAlerts'
+import { storeRequestsHint, useBranchRequestAlerts } from '@/hooks/useBranchRequestAlerts'
 import { toShipHint, useOrdersAlerts } from '@/hooks/useOrdersAlerts'
 
 // Component Imports
@@ -52,7 +53,7 @@ const VerticalMenu = ({ scrollMenu }: Props) => {
   // Hooks
   const theme = useTheme()
   const verticalNavOptions = useVerticalNav()
-  const { role, isBillingOnly } = useUserRole()
+  const { role, isAdminLike, isBillingOnly } = useUserRole()
 
   // Vars
   const { isBreakpointReached, transitionDuration } = verticalNavOptions
@@ -60,21 +61,57 @@ const VerticalMenu = ({ scrollMenu }: Props) => {
   const ScrollWrapper = isBreakpointReached ? 'div' : PerfectScrollbar
 
   // Avisos al lado del nombre del menu: solo lo que espera una accion de quien mira
-  const { pendingReview, replenishmentsPending } = useCentralWarehouseAlerts()
+  const { pendingReview, replenishmentRequestsPending, returnsToReceive } = useCentralWarehouseAlerts()
   const { toReceive } = useInventoryAlerts()
   const requests = useBranchRequestAlerts()
+
+  // Los contadores de la sucursal: los mismos campos que usan sus chips
+  const { data: contadores } = usePendingCount(undefined, !isAdminLike)
+
+  const deLaSucursal = contadores || {
+    toDispatch: 0,
+    toReceive: 0,
+    awaitingPickup: 0,
+    pendingRefunds: 0,
+    inTransit: 0,
+    pendingReview: 0
+  }
+
   const { toShip } = useOrdersAlerts()
 
+  // El numero del menu es la SUMA de los chips que esa persona ve dentro de
+  // Envios y pedidos: si adentro hay 1 aviso, 4 devoluciones y 2 faltantes,
+  // afuera tiene que decir 7. Antes faltaban sumandos y no cerraba.
+  //
+  // Para la sucursal sale de pending-count sin sucursal (el back resuelve la
+  // suya) y cada campo es exactamente el de su chip
+  const porHacer = isAdminLike
+    ? pendingReview + replenishmentRequestsPending + returnsToReceive
+    : (deLaSucursal?.awaitingPayment ?? 0) +
+      deLaSucursal.toDispatch +
+      deLaSucursal.toReceive +
+      deLaSucursal.awaitingPickup +
+      deLaSucursal.pendingRefunds
+
   // Un aviso por menu. Todos en ambar: significan lo mismo —algo espera una
-  // accion del admin— y el color de la marca cambia con la sucursal elegida,
-  // asi que el chip se veria distinto segun donde estuviera parado.
+  // accion de quien mira— y el color de la marca cambia con la sucursal
+  // elegida, asi que el chip se veria distinto segun donde estuviera parado
   const avisos: Record<string, { count: number; hint: string }> = {
-    '/central-warehouse': { count: pendingReview, hint: pendingReviewHint(pendingReview) },
-    '/replenishments': { count: replenishmentsPending, hint: replenishmentsHint(replenishmentsPending) },
-    '/receptions': { count: toReceive, hint: toReceiveHint(toReceive) },
-    '/branch-requests': {
-      count: requests.total,
-      hint: requests.pendingReview > 0 ? requestsReviewHint(requests.pendingReview) : storeRequestsHint(requests)
+    '/transfers': {
+      count: porHacer,
+      hint: isAdminLike
+        ? pendingReview > 0
+          ? pendingReviewHint(pendingReview)
+          : replenishmentsHint(replenishmentRequestsPending)
+        : toReceive > 0
+          ? toReceiveHint(toReceive)
+          : storeRequestsHint(requests)
+    },
+
+    // La sucursal arma su aviso aca; la central los atiende en Envios y pedidos
+    '/replenishments': {
+      count: isAdminLike ? 0 : replenishmentRequestsPending,
+      hint: replenishmentsHint(replenishmentRequestsPending)
     },
 
     // Ventas en linea pagadas sin despachar. Va en el hijo, no en "Ventas": el

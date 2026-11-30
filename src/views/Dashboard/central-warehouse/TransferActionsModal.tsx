@@ -32,7 +32,11 @@ const nounOf = (transfer: BranchTransfer) => {
   if (transfer.type === 'branch_request') return 'pedido'
   if (transfer.type === 'central_return') return 'devolución'
 
-  return transfer.replenishment ? 'reposición' : 'envío'
+  // Un aviso todavia sin atender se anula como aviso; ya atendido es una
+  // reposicion como cualquier otra
+  if (transfer.fromRequest && transfer.status === 'pending_dispatch') return 'aviso de reposición'
+
+  return 'reposición'
 }
 
 const copy = (

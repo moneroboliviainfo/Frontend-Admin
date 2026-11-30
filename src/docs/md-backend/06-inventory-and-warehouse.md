@@ -3,7 +3,7 @@
 ## El modelo de stock
 
 No hay una columna "stock" en la variante. El stock es un **ledger**: cada
-movimiento (venta, ingreso, ajuste, traspaso, envío) es una fila en
+movimiento (venta, ingreso, ajuste, traspaso, reposición) es una fila en
 `transactions` con una `quantity` con signo (+ ingreso, − salida), una
 sucursal y una ubicación. El stock se calcula sumando.
 
@@ -46,8 +46,8 @@ Recorrido normal de una prenda nueva:
 
 ```
 POST /variants/addstock                        → depósito de la bodega principal
-POST /branch-transfers/central-dispatch        → en camino a la tienda
-   (o la tienda la pide: POST /branch-transfers/replenishments → la central la atiende, ver 15)
+POST /branch-transfers/replenishments        → en camino a la tienda
+   (o la tienda avisa: POST /branch-transfers/replenishment-requests → la central lo atiende, ver 15)
 POST /branch-transfers/receive/:id             → depósito de la tienda (o directo al piso con "location": "sales_floor")
 POST /stock-transfers (warehouse_to_floor)     → piso de la tienda (recién ahí se vende) — no hace falta si se recibió al piso
 ```
@@ -156,9 +156,9 @@ Las respuestas de listado/detalle traen, por variante:
   (`sent`);
 - `inTransitStock`: en camino hacia la sucursal;
 - `centralWarehouseStock`: en la bodega principal (ver abajo);
-- `pendingReplenishment` (sí/no): la sucursal ya la pidió a la bodega y la
-  central todavía no la atendió — en la vista general, alguna tienda la
-  pidió (ver [15](15-replenishments-and-transfer-stages.md) §2).
+- `pendingReplenishmentRequest` (sí/no): la sucursal ya avisó a la bodega que la
+  necesita y la central todavía no atendió el aviso — en la vista general,
+  alguna tienda avisó (ver [15](15-replenishments-and-transfer-stages.md) §2).
 
 Mostrá los que tu UI de inventario necesite; no asumas que
 `availableStock` es "todo lo que hay". Con `?branchId=<bodega>`,
@@ -183,7 +183,7 @@ sumes al stock de X; con `X = bodega` es el mismo número que
 | `warehouseStock` | depósitos de las **tiendas** (sin la bodega principal) | depósito de X (si X es la bodega: su stock) |
 | `centralWarehouseStock` | **solo** la bodega principal | **igual**: la bodega principal (no depende de X) |
 | `inTransitStock` | en camino hacia cualquier sucursal (tiendas y, por devoluciones, la bodega) | en camino hacia X (bodega: devoluciones de las tiendas) |
-| `pendingReplenishment` | alguna tienda la pidió y la central no la atendió | X la pidió y la central no la atendió |
+| `pendingReplenishmentRequest` | alguna tienda avisó y la central no atendió el aviso | X avisó y la central no atendió el aviso |
 
 ### Conteo físico (inventario de una tienda)
 
@@ -230,13 +230,13 @@ ventas web y acciones del sistema), `orderId`, `stockTransferId`, `branchTransfe
 | `venta` | venta confirmada |
 | `ajuste` | baja (cantidad negativa) o ajuste positivo (positiva), con `reason` |
 | `traspaso` | depósito ↔ piso dentro de la tienda |
-| `envio_bodega`, `salida_pedido`, `devolucion_bodega`, `envio_anulado`, `pedido_anulado`, `devolucion_anulada`, `recepcion`, `aparecio_en_destino`, `aparecio_en_origen` | traslados entre sucursales (ver [11 §8](11-central-warehouse-and-branch-transfers.md)) |
+| `reposicion_bodega`, `salida_pedido`, `devolucion_bodega`, `reposicion_anulada`, `pedido_anulado`, `devolucion_anulada`, `recepcion`, `aparecio_en_destino`, `aparecio_en_origen` | traslados entre sucursales (ver [11 §8](11-central-warehouse-and-branch-transfers.md)) |
 
 **Disponibilidad por sucursal** (`branch-stock`) — una fila por tienda
 activa (sin la bodega, **incluida la propia**): `salesFloor`, `warehouse`,
 `reserved`, `heldForRequests`, `availableToRequest` (lo que se le puede pedir
-a esa tienda), `inTransit` y `pendingReplenishment` (esa tienda pidió la
-variante a la bodega y la central no la atendió). Es lo que usa el POS para
+a esa tienda), `inTransit` y `pendingReplenishmentRequest` (esa tienda avisó a la
+bodega que necesita la variante y la central no atendió el aviso). Es lo que usa el POS para
 "buscar en otras sucursales".
 
 `?branchId=` (opcional) filtra a una sola tienda: misma lista, con un solo
@@ -272,7 +272,7 @@ POST /variants/positive-adjustment?branchId=<tienda>        (ADMIN, SUPERVISOR)
 → sobrante de un conteo en una tienda. note obligatoria. Con la bodega → 403.
 ```
 - El **MANAGER ya no ingresa stock** (`addstock` → `403`): le llega por
-  envíos desde la bodega.
+  reposiciones desde la bodega.
 - `branchId` **no va en el body** — se resuelve solo (sucursal del manager, o
   `?branchId=` si sos ADMIN/SUPERVISOR).
 
@@ -291,7 +291,7 @@ GET  /variants/import-stock/template
   "Sin categoría" al final), un título por producto ("#12 · Polera básica") y
   sus variantes por color y talla (XXS…XXL; las numéricas al final), con una
   fila vacía entre productos. Franjas y títulos no tienen ID: se ignoran al subir
-  "Stock bodega principal" = depósito físico de la central (igual que en la plantilla de envío)
+  "Stock bodega principal" = depósito físico de la central (igual que en la plantilla de reposición)
 
 POST /variants/import-stock?dryRun=true|false     multipart/form-data, campo "file" (.xlsx, máx. 5 MB)
 ```
@@ -337,7 +337,7 @@ Errores (`400`):
 | Filas con errores | `{ "statusCode": 400, "message": "El archivo tiene errores: no se ingresó nada", "errors": [{ "row": 5, "message": "Falta el ID de variante" }, { "row": 7, "message": "Cantidad inválida: \"1.5\" (debe ser un número entero positivo)" }, { "row": 9, "message": "La variante 999 no existe" }] }` |
 | Sin archivo | `Falta el archivo Excel (campo "file")` |
 | No es un `.xlsx` | `El archivo no es un Excel (.xlsx) válido` |
-| Faltan los encabezados | `La planilla debe tener un encabezado con las columnas "ID variante" y "Cantidad a ingresar" (usa la plantilla correspondiente)` (también si se sube acá una plantilla de envío) |
+| Faltan los encabezados | `La planilla debe tener un encabezado con las columnas "ID variante" y "Cantidad a ingresar" (usa la plantilla correspondiente)` (también si se sube acá una plantilla de reposición) |
 | Ninguna cantidad | `El archivo no tiene cantidades para ingresar` |
 | `dryRun` distinto de `true`/`false` | `400` de validación (`dryRun must be a boolean value`) |
 

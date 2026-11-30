@@ -1,6 +1,10 @@
+// Desde el 27/11/2026 `central_dispatch` se llama `replenishment`: TODO lo que
+// la bodega le manda a una tienda es una reposicion, la haya decidido ella o la
+// haya pedido la tienda (`fromRequest`).
+//
 // `central_return`: la tienda devuelve stock a la bodega principal. Va al
-// reves de un envio y solo lo crea la tienda (doc 16).
-export type BranchTransferType = 'central_dispatch' | 'branch_request' | 'central_return'
+// reves de una reposicion y solo lo crea la tienda (doc 16).
+export type BranchTransferType = 'replenishment' | 'branch_request' | 'central_return'
 
 export type BranchTransferStatus =
   | 'pending_payment'
@@ -56,8 +60,9 @@ export interface BranchTransfer {
   id: number
   type: BranchTransferType
 
-  // true = envio de la central que pidio la tienda (reposicion)
-  replenishment?: boolean
+  // Solo en reposiciones: true = salio porque la tienda aviso que le faltaba
+  // (antes del 27/11/2026 este campo se llamaba `replenishment`)
+  fromRequest?: boolean
 
   // Desde el 24/11/2026. Solo en pedidos entre sucursales: true = para un
   // CLIENTE (siempre cobrado, con sus datos, se aparta y se retira);
@@ -142,14 +147,15 @@ export type TransferAction =
   | 'addVariants'
   | 'removeVariant'
 
-// Reposicion: la tienda pide variantes sin cantidad. Si ya tiene una abierta, se agregan ahi
+// Aviso de reposicion: la tienda avisa que le faltan variantes, sin cantidad
+// (la decide la central). Si ya tiene un aviso abierto, se agregan ahi
 export interface ReplenishmentRequest {
   variantIds: number[]
   note?: string
 }
 
-// La central atiende: todas las lineas, cada una con su cantidad (0 = no se manda).
-// Todo en 0 = rechazada, y ahi la nota es obligatoria
+// La central atiende el aviso: todas las lineas, cada una con su cantidad
+// (0 = no se manda). Todo en 0 = rechazado, y ahi la nota es obligatoria
 export interface AttendReplenishmentRequest {
   items: { transferItemId: number; quantity: number }[]
   note?: string
@@ -261,8 +267,9 @@ export interface BranchTransferListParams {
   awaitingPickup?: boolean
   pendingRefund?: boolean
 
-  // true = solo reposiciones, false = sin reposiciones, omitido = todo
-  replenishment?: boolean
+  // Solo reposiciones: true = las que salieron por un aviso de la tienda,
+  // false = las que decidio la central, omitido = las dos
+  fromRequest?: boolean
 
   // Solo pedidos entre sucursales (implica type=branch_request): true = los de
   // un cliente, false = los que la tienda pidio para su stock
@@ -301,8 +308,13 @@ export interface PendingCount {
   // para una tienda siempre 0, su devolucion ya cuenta en inTransit.
   returnsToReceive?: number
 
-  // Tienda: 1 si tiene su reposicion abierta. Central: cuantas tiendas esperan ser atendidas
-  replenishmentsPending?: number
+  // Tienda: 1 si tiene su aviso abierto. Central: cuantas tiendas avisaron y
+  // esperan que las atiendan
+  replenishmentRequestsPending?: number
+
+  // Pedidos por QR sin pagar de la tienda que pidio (el QR vivo o vencido: un
+  // QR vencido no anula el pedido, hay que generar otro o anularlo)
+  awaitingPayment?: number
   toReceive: number
   inTransit: number
   pendingReview: number

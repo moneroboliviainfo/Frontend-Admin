@@ -30,6 +30,11 @@ const getFullMenuData = (): VerticalMenuDataType[] => [
     icon: 'tabler-building-store',
     href: '/branches/list'
   },
+  {
+    label: 'Plazo de retiro',
+    icon: 'tabler-calendar-clock',
+    href: '/settings'
+  },
 
   // VENTAS
   {
@@ -111,43 +116,27 @@ const getFullMenuData = (): VerticalMenuDataType[] => [
     href: '/branch-stock'
   },
   {
-    label: 'Inventario',
+    label: 'Mi stock',
     icon: 'tabler-package-import',
     href: '/receptions'
   },
 
-  // La tienda pide a la central y la central atiende. Lo que llega se recibe en Inventario
+  // Donde la sucursal avisa a la central que le falta algo. Solo la sucursal:
+  // la central atiende los avisos desde Envios y pedidos (ver menuPermissions)
   {
-    label: 'Reposiciones',
+    label: 'Avisos de reposición',
     icon: 'tabler-clipboard-list',
     href: '/replenishments'
   },
 
-  // PEDIDOS ENTRE SUCURSALES: de tienda a tienda, con cliente (y a veces anticipo)
+  // La vista unica (doc 15 §6): los tres tipos juntos, la misma pantalla para
+  // todos los roles. Reemplazo a los listados que estaban repartidos en Bodega
+  // Central (Envios, Devoluciones), Mi stock (Reposiciones de la central),
+  // Avisos (Historial) y al menu entero de Pedidos entre sucursales
   {
-    isSection: true,
-    label: 'PEDIDOS ENTRE SUCURSALES'
-  },
-  {
-    label: 'Pedidos',
-    icon: 'tabler-arrows-exchange',
-    href: '/branch-requests'
-  },
-
-  // Vista unica de traslados (doc 15 §6): los tres tipos juntos, la misma
-  // pantalla para todos los roles. OCULTA del menu a proposito mientras se
-  // decide que pestañas se consolidan en ella; la pantalla existe y funciona
-  // entrando por /transfers. Para mostrarla, descomentar esto:
-  //
-  // {
-  //   label: 'Traslados',
-  //   icon: 'tabler-route',
-  //   href: '/transfers'
-  // },
-  {
-    label: 'Plazos de Pedidos',
-    icon: 'tabler-calendar-clock',
-    href: '/settings'
+    label: 'Envíos y pedidos',
+    icon: 'tabler-route',
+    href: '/transfers'
   },
 
   // CATÁLOGO

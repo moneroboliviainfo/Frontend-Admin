@@ -54,7 +54,7 @@ const DispatchCreatedModal = ({ note, onClose }: Props) => {
             startIcon={<i className='tabler-bluetooth' />}
             onClick={() => note && printDispatchNoteBluetooth(note)}
           >
-            Térmica
+            Desde el celular
           </Button>
         )}
 

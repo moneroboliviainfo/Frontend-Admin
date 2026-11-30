@@ -44,8 +44,9 @@ export interface VariantSize {
   // consultado: no hay que sumarlo al stock de la sucursal.
   centralWarehouseStock?: number
 
-  // La talla ya esta en la reposicion pendiente de la sucursal consultada
-  pendingReplenishment?: boolean
+  // La talla ya esta en el aviso de reposicion pendiente de la sucursal
+  // consultada (antes del 27/11/2026: `pendingReplenishmentRequest`)
+  pendingReplenishmentRequest?: boolean
   quantity?: number
 }
 
@@ -188,9 +189,9 @@ export type StockMovementType =
   | 'venta'
   | 'ajuste'
   | 'traspaso'
-  | 'envio_bodega'
+  | 'reposicion_bodega'
   | 'salida_pedido'
-  | 'envio_anulado'
+  | 'reposicion_anulada'
   | 'pedido_anulado'
   | 'recepcion'
   | 'aparecio_en_destino'

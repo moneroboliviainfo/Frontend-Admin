@@ -14,6 +14,10 @@ import Chip from '@mui/material/Chip'
 import Divider from '@mui/material/Divider'
 import Typography from '@mui/material/Typography'
 import Button from '@mui/material/Button'
+import Dialog from '@mui/material/Dialog'
+import DialogTitle from '@mui/material/DialogTitle'
+import DialogContent from '@mui/material/DialogContent'
+import DialogActions from '@mui/material/DialogActions'
 import IconButton from '@mui/material/IconButton'
 import Tooltip from '@mui/material/Tooltip'
 import TablePagination from '@mui/material/TablePagination'
@@ -46,7 +50,7 @@ type SizeRow = {
   heldInWarehouse: number
   inTransitStock: number
   centralWarehouseStock: number
-  pendingReplenishment: boolean
+  pendingReplenishmentRequest: boolean
 }
 
 type ColorGroup = {
@@ -79,7 +83,7 @@ const groupByProduct = (variants: Variant[]): ProductGroup[] => {
       heldInWarehouse: size.heldInWarehouse || 0,
       inTransitStock: size.inTransitStock || 0,
       centralWarehouseStock: size.centralWarehouseStock || 0,
-      pendingReplenishment: !!size.pendingReplenishment
+      pendingReplenishmentRequest: !!size.pendingReplenishmentRequest
     }))
 
     const color: ColorGroup = {
@@ -125,23 +129,27 @@ const BranchStockTable = () => {
   // Dar de baja es solo ADMIN/SUPERVISOR: encargado y cajero no la tienen
   const { isAdminLike } = useUserRole()
 
-  // Atajo: solo suma la talla a la reposicion abierta. Verla, quitar o anular es en Reposiciones
+  // Atajo: solo suma la talla al aviso abierto. Verlo, quitar o anular es en
+  // Avisos de reposicion.
+  //
+  // Se confirma antes: el boton esta en la misma fila que los campos de mover
+  // stock, y un clic de mas le manda un pedido a la central sin que nadie lo
+  // haya decidido. Ademas conviene decir que pasa despues, que no es obvio
   const requestReplenishment = useRequestReplenishment()
-  const [requestingId, setRequestingId] = useState<number | null>(null)
+  const [aAvisar, setAAvisar] = useState<{ variantSizeId: number; label: string } | null>(null)
 
-  const handleRequestReplenishment = async (variantSizeId: number) => {
-    setRequestingId(variantSizeId)
+  const handleRequestReplenishment = async () => {
+    if (!aAvisar) return
 
     try {
-      await requestReplenishment.mutateAsync({ variantIds: [variantSizeId] })
+      await requestReplenishment.mutateAsync({ variantIds: [aAvisar.variantSizeId] })
       setSnackbar({
-        message: 'Agregada a su reposición. Puede revisarla en el menú Reposiciones.',
+        message: 'Agregada a su aviso. Puede revisarlo en el menú Avisos de reposición.',
         severity: 'success'
       })
+      setAAvisar(null)
     } catch (error: any) {
-      setSnackbar({ message: error?.response?.data?.message || 'No se pudo pedir la reposición', severity: 'error' })
-    } finally {
-      setRequestingId(null)
+      setSnackbar({ message: error?.response?.data?.message || 'No se pudo avisar a la central', severity: 'error' })
     }
   }
 
@@ -480,29 +488,25 @@ const BranchStockTable = () => {
                                     <Box className='flex items-center'>
                                       <Tooltip
                                         title={
-                                          size.pendingReplenishment
+                                          size.pendingReplenishmentRequest
                                             ? 'Reposición pedida: la central todavía no la atiende'
-                                            : 'Pedir reposición a la central'
+                                            : 'Avisar a la central que falta'
                                         }
                                       >
                                         <span>
                                           <IconButton
                                             size='small'
                                             color='primary'
-                                            disabled={size.pendingReplenishment || requestingId !== null}
-                                            onClick={() => handleRequestReplenishment(size.variantSizeId)}
+                                            disabled={size.pendingReplenishmentRequest}
+                                            onClick={() => setAAvisar({ variantSizeId: size.variantSizeId, label })}
                                           >
-                                            {requestingId === size.variantSizeId ? (
-                                              <CircularProgress size={16} />
-                                            ) : (
-                                              <i
-                                                className={
-                                                  size.pendingReplenishment
-                                                    ? 'tabler-clipboard-check'
-                                                    : 'tabler-clipboard-plus'
-                                                }
-                                              />
-                                            )}
+                                            <i
+                                              className={
+                                                size.pendingReplenishmentRequest
+                                                  ? 'tabler-clipboard-check'
+                                                  : 'tabler-clipboard-plus'
+                                              }
+                                            />
                                           </IconButton>
                                         </span>
                                       </Tooltip>
@@ -559,6 +563,48 @@ const BranchStockTable = () => {
           labelRowsPerPage='Filas por página'
         />
       </Card>
+
+      {/* Avisar manda un pedido a la central: se confirma antes, y se dice
+          que pasa despues (la central decide cuanto manda, no sale solo) */}
+      <Dialog open={!!aAvisar} onClose={() => setAAvisar(null)} maxWidth='xs' fullWidth>
+        <DialogTitle>
+          <Typography fontWeight='bold'>¿Avisar a la central que falta?</Typography>
+        </DialogTitle>
+
+        <DialogContent>
+          <Typography>
+            <strong>{aAvisar?.label}</strong>
+          </Typography>
+
+          <Alert severity='info' sx={{ mt: 3 }}>
+            Se agrega a su <strong>aviso de reposición</strong>. No se pide una cantidad: la central decide cuánto
+            mandarle. Puede sacarla o anular el aviso desde el menú <strong>Avisos de reposición</strong> mientras no
+            lo atiendan.
+          </Alert>
+        </DialogContent>
+
+        <DialogActions sx={{ p: 2, gap: 1 }}>
+          <Button
+            onClick={() => setAAvisar(null)}
+            disabled={requestReplenishment.isPending}
+            variant='outlined'
+            fullWidth
+          >
+            No, volver
+          </Button>
+          <Button
+            onClick={handleRequestReplenishment}
+            variant='contained'
+            disabled={requestReplenishment.isPending}
+            startIcon={
+              requestReplenishment.isPending ? <CircularProgress size={16} color='inherit' /> : <i className='tabler-clipboard-plus' />
+            }
+            fullWidth
+          >
+            {requestReplenishment.isPending ? 'Avisando...' : 'Sí, avisar'}
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       <SubtractBranchStockModal
         target={subtractTarget}

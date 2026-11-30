@@ -250,13 +250,13 @@ const RequestFromBranchModal = ({ target, onClose, onAwaitingQr, showMessage }: 
                     setQuotedTotal(null)
                   }}
                 >
-                  <ToggleButton value='restock'>Para la tienda</ToggleButton>
+                  <ToggleButton value='restock'>Para la sucursal</ToggleButton>
                   <ToggleButton value='customer'>Para un cliente</ToggleButton>
                 </ToggleButtonGroup>
                 <Typography variant='caption' color='text.secondary'>
                   {purpose === 'customer'
                     ? 'El cliente paga la prenda completa ahora. Al retirarla solo abona lo que lleve de más.'
-                    : 'Mercadería para vender en su tienda. No se cobra nada y al llegar queda a la venta.'}
+                    : 'Mercadería para vender en su sucursal. No se cobra nada y al llegar queda a la venta.'}
                 </Typography>
               </Box>
 

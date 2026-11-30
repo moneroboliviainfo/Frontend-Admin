@@ -167,7 +167,7 @@ const CloseCashSummaryModal = ({ dailyCash, onClose }: Props) => {
             startIcon={imprimiendo ? <CircularProgress size={16} /> : <i className='tabler-bluetooth' />}
             onClick={imprimirTermica}
           >
-            {imprimiendo ? 'Imprimiendo...' : 'Térmica'}
+            {imprimiendo ? 'Imprimiendo...' : 'Desde el celular'}
           </Button>
         )}
 

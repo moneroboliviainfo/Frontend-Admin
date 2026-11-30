@@ -1,5 +1,77 @@
 # Cambios en `develop` — noviembre de 2026
 
+## 27 de noviembre (2) — pantalla de traslados más simple + contador `awaitingPayment`
+
+| # | Cambio | Impacto en el front | Detalle |
+|---|---|---|---|
+| 1 | `GET /branch-transfers/pending-count` trae **`awaitingPayment`**: pedidos por QR sin pagar (`pending_payment`, QR vivo o vencido) de la tienda que pidió. Un QR vencido no se anula solo; la tienda tiene que generar otro o anular | Chip "Esperando pago" (`status=pending_payment`) con este contador; sumarlo al badge de la tienda | [15](15-replenishments-and-transfer-stages.md) §3 |
+| 2 | **Recomendación de pantalla** (sin cambio de API): la fila de 11 chips se reemplaza por chips **"Por hacer"** según el rol (tienda: Esperando pago, Por despachar, Por recibir, Esperando al cliente, Devolver dinero; central: Avisos por atender, Devoluciones por recibir, Por revisar), un desplegable **"Tipo"** (Pedido de cliente, Pedido para la tienda, Reposición, Devolución) y **"Más filtros"** plegado (estado, dirección, fechas). La columna de estado muestra `stageLabel` | Rehacer la barra de filtros de Traslados | [15](15-replenishments-and-transfer-stages.md) §6 |
+
+**Qué se rompe:** nada (campo nuevo en la respuesta).
+
+- [ ] Chips "Por hacer" por rol, con los contadores de `pending-count` (tabla de 15 §6).
+- [ ] Desplegable "Tipo" con 4 opciones; quitar los chips "Envíos de la central" y "Reposiciones" (ahora son lo mismo).
+- [ ] Estado, Dirección y fechas dentro de "Más filtros".
+- [ ] Columna de estado con `stageLabel`.
+
+## 27 de noviembre — "envío de la central" pasa a llamarse "reposición"
+
+Un solo nombre para cada cosa:
+- **Reposición** = todo lo que la bodega principal le manda a una tienda, por
+  su cuenta (directa) o porque la tienda se lo avisó. Antes se llamaba
+  "envío" (`central_dispatch`).
+- **Aviso de reposición** = lo que la tienda le pide a la central (variantes
+  sin cantidad). Antes se llamaba "reposición". Mientras espera es una
+  reposición con `fromRequest: true` en `pending_dispatch`; al atenderlo, sale
+  como reposición.
+
+**El modelo no cambia** (mismos estados, reglas y pantallas): cambian
+nombres de la API, rutas y textos. Detalle en
+[11](11-central-warehouse-and-branch-transfers.md) §0 y §2 y
+[15](15-replenishments-and-transfer-stages.md) (ya actualizados).
+
+### Viejo → nuevo
+
+| Qué | Antes | Ahora |
+|---|---|---|
+| `type` | `"central_dispatch"` | **`"replenishment"`** |
+| Campo "lo pidió la tienda" | `replenishment: true/false` | **`fromRequest: true/false`** |
+| Filtro | `?replenishment=true\|false` | **`?fromRequest=true\|false`** (`?type=replenishment` = todas las reposiciones) |
+| Crear reposición (A/S) | `POST /branch-transfers/central-dispatch` | **`POST /branch-transfers/replenishments`** |
+| Plantilla Excel (A/S) | `GET /branch-transfers/central-dispatch/import/template` | **`GET /branch-transfers/replenishments/import/template`** (archivo `plantilla-reposicion-stock.xlsx`) |
+| Importar Excel (A/S) | `POST /branch-transfers/central-dispatch/import` | **`POST /branch-transfers/replenishments/import`** |
+| Avisar (M/C) | `POST /branch-transfers/replenishments` | **`POST /branch-transfers/replenishment-requests`** |
+| Quitar variante del aviso (M/C) | `DELETE /branch-transfers/replenishments/:id/items/:itemId` | **`DELETE /branch-transfers/replenishment-requests/:id/items/:itemId`** |
+| Atender / rechazar el aviso (A/S) | `POST /branch-transfers/replenishments/:id/dispatch` | **`POST /branch-transfers/replenishment-requests/:id/attend`** (mismo body) |
+| Marca en variantes | `pendingReplenishment` | **`pendingReplenishmentRequest`** |
+| `pending-count` | `replenishmentsPending` | **`replenishmentRequestsPending`** |
+| Kardex `type` | `envio_bodega` / `envio_anulado` | **`reposicion_bodega`** / **`reposicion_anulada`** |
+| Kardex / Excel (etiqueta) | "Envío desde bodega" / "Envío anulado" | "Reposición desde bodega" / "Reposición anulada" |
+| `stageLabel` | "Esperando a la central" / "Por atender" / "Rechazada" | "Aviso enviado" / "Aviso por atender" / "Aviso rechazado" (los códigos `stage` y `allowedActions` **no cambian**) |
+| Mensajes | "Reposición #N no encontrada", "… de la reposición", "Envío importado desde Excel" | "Aviso de reposición #N no encontrado", "… del aviso", "Reposición importada desde Excel" |
+
+Los traslados que ya existen se convierten solos al desplegar
+(`central_dispatch` → `replenishment`); el campo `fromRequest` conserva su
+valor.
+
+**Qué se rompe (todo):**
+- ⚠️ **`POST /branch-transfers/replenishments` cambia de significado**: antes
+  era el aviso de la tienda, ahora es crear una reposición de la central. Un
+  front viejo que avise con esa ruta recibe `403` (es solo A/S). **Desplegar
+  el front y el backend juntos.**
+- Las rutas viejas `central-dispatch…` y `replenishments/:id/dispatch` dan `404`.
+- Filtros y lógica por `type === "central_dispatch"` o por el campo
+  `replenishment` dejan de coincidir; `?replenishment=` da `400` (campo no
+  permitido).
+- `pendingReplenishment`, `replenishmentsPending` y los códigos de kardex
+  `envio_*` ya no vienen.
+
+- [ ] Reemplazar `central_dispatch` por `replenishment` (filtros, etiquetas, condiciones).
+- [ ] Reemplazar el campo y el filtro `replenishment` por `fromRequest`.
+- [ ] Actualizar las 6 rutas de la tabla.
+- [ ] `pendingReplenishmentRequest`, `replenishmentRequestsPending`, kardex `reposicion_*`.
+- [ ] Textos de pantalla: "Envío de la central" → "Reposición"; "Pedir reposición" → "Avisar a la central".
+
 ## 26 de noviembre — Excel de stock: arreglado y con depósito + piso
 
 | # | Cambio | Impacto en el front | Detalle |

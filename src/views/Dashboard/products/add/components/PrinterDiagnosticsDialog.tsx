@@ -171,7 +171,7 @@ const PrinterDiagnosticsDialog = ({ open, onClose, label }: Props) => {
         </Typography>
         <Typography variant='caption' color='text.secondary' sx={{ display: 'block', mb: 1.5 }}>
           Si la etiqueta sale corrida a la izquierda, sumá milímetros; si se pasa a la derecha, restá. Queda guardado en
-          este dispositivo y lo usa el botón &quot;Térmica&quot;.
+          este dispositivo y lo usa el botón &quot;Desde el celular&quot;.
           {getLabelPrinterName() ? ` Conectada: ${getLabelPrinterName()}.` : ''}
         </Typography>
 

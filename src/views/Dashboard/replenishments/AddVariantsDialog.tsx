@@ -41,7 +41,7 @@ const AddVariantsDialog = ({ open, onClose, showMessage }: Props) => {
 
   const request = useRequestReplenishment()
 
-  // Sin branchId: el back resuelve la sucursal del usuario (y su marca pendingReplenishment)
+  // Sin branchId: el back resuelve la sucursal del usuario (y su marca pendingReplenishmentRequest)
   const { data, isLoading, isPlaceholderData } = useVariants(page, 10, search, undefined, open, true)
 
   useEffect(() => {
@@ -75,12 +75,12 @@ const AddVariantsDialog = ({ open, onClose, showMessage }: Props) => {
     try {
       await request.mutateAsync({ variantIds: [...selected], ...(note.trim() && { note: note.trim() }) })
       showMessage(
-        `${variantes(selected.size)} ${selected.size === 1 ? 'agregada' : 'agregadas'} a la reposición`,
+        `${variantes(selected.size)} ${selected.size === 1 ? 'agregada' : 'agregadas'} al aviso`,
         'success'
       )
       onClose()
     } catch (error: any) {
-      showMessage(error?.response?.data?.message || 'No se pudo pedir la reposición', 'error')
+      showMessage(error?.response?.data?.message || 'No se pudo avisar a la central', 'error')
     }
   }
 
@@ -95,7 +95,7 @@ const AddVariantsDialog = ({ open, onClose, showMessage }: Props) => {
   return (
     <Dialog open={open} onClose={onClose} maxWidth='md' fullWidth>
       <DialogTitle>
-        Agregar variantes a la reposición
+        Agregar variantes al aviso
         <Typography variant='body2' color='text.secondary' sx={{ mt: 1 }}>
           Marque lo que necesita. La central decide cuánto mandar de cada una.
         </Typography>
@@ -134,7 +134,7 @@ const AddVariantsDialog = ({ open, onClose, showMessage }: Props) => {
               </thead>
               <tbody>
                 {rows.map(({ variantSizeId, label, size }) => {
-                  const alreadyRequested = !!size.pendingReplenishment
+                  const alreadyRequested = !!size.pendingReplenishmentRequest
 
                   return (
                     <tr

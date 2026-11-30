@@ -63,7 +63,7 @@ const ReceiveTransferModal = ({ transfer, onClose, showMessage }: Props) => {
     // Una reposicion se pide porque falta en la tienda, y un pedido para la
     // tienda tambien: por defecto entran directo al piso (doc 15 §1.6 y
     // doc 11 §3). Un envio comun de la central entra al deposito
-    const alPiso = transfer?.replenishment || (transfer?.type === 'branch_request' && !transfer?.forCustomer)
+    const alPiso = transfer?.fromRequest || (transfer?.type === 'branch_request' && !transfer?.forCustomer)
 
     setLocation(alPiso ? 'sales_floor' : 'warehouse')
     setReceived(
@@ -103,7 +103,7 @@ const ReceiveTransferModal = ({ transfer, onClose, showMessage }: Props) => {
   // Si llego menos de lo despachado la nota es obligatoria
   const isValid = !overDispatched && (!isShort || !!note.trim())
 
-  const isFromWarehouse = transfer.type === 'central_dispatch'
+  const isFromWarehouse = transfer.type === 'replenishment'
 
   // Un pedido para un CLIENTE entra siempre al piso y queda apartado: mandar
   // `location` da 400. Un pedido para la tienda si elige (desde el 24/11/2026)
@@ -180,7 +180,7 @@ const ReceiveTransferModal = ({ transfer, onClose, showMessage }: Props) => {
             {/* No espera a ningun cliente: lo que llega se puede vender */}
             {!isFromWarehouse && (
               <Alert severity='info' sx={{ mb: 4 }}>
-                Es un pedido <strong>para la tienda</strong>: no hay cliente esperándolo, así que la prenda queda
+                Es un pedido <strong>para la sucursal</strong>: no hay cliente esperándolo, así que la prenda queda
                 libre para vender.
               </Alert>
             )}
@@ -306,7 +306,7 @@ const ReceiveTransferModal = ({ transfer, onClose, showMessage }: Props) => {
             onClick={() => printReceptionReceiptBluetooth(buildReceipt())}
             disabled={(receive.isPending || receiveReturn.isPending)}
           >
-            Térmica
+            Desde el celular
           </Button>
         )}
         <Button

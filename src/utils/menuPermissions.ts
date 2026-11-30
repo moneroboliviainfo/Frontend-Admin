@@ -23,11 +23,14 @@ export const filterMenuByRole = (
     return menuItems.filter(item => item.label === 'SIAT')
   }
 
-  // SUPERVISOR = ADMIN salvo Usuarios. 'Inventario' (stock de la sucursal y
+  // SUPERVISOR = ADMIN salvo Usuarios. 'Mi stock' (stock de la sucursal y
   // recepciones) es de MANAGER/CASHIER; el admin tiene su propia Bodega Central.
+  //
+  // OJO: estas listas comparan por el TEXTO de la etiqueta. Si se renombra algo
+  // en verticalMenuData hay que renombrarlo acá, o el menu desaparece
   if (role === 'ADMIN' || role === 'SUPERVISOR') {
     return menuItems
-      .filter((item: any) => item.label !== 'Inventario')
+      .filter((item: any) => item.label !== 'Mi stock' && item.label !== 'Avisos de reposición')
       .filter((item: any) => role === 'ADMIN' || item.label !== 'Usuarios')
       .map((item: any) => {
         if (item.label === 'Ventas' && item.children) {
@@ -53,7 +56,7 @@ export const filterMenuByRole = (
       'ADMINISTRACIÓN',
       'Usuarios',
       'Sucursales',
-      'Plazos de Pedidos',
+      'Plazo de retiro',
       'Bodega Central',
       'Stock de Sucursales',
       'CLIENTES',
@@ -79,11 +82,9 @@ export const filterMenuByRole = (
       'VENTAS',
       'Ventas',
       'INVENTARIO',
-      'Inventario',
-      'Reposiciones',
-      'PEDIDOS ENTRE SUCURSALES',
-      'Pedidos',
-      'Traslados',
+      'Mi stock',
+      'Avisos de reposición',
+      'Envíos y pedidos',
       'SIAT'
     ]
 

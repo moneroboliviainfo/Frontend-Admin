@@ -42,8 +42,8 @@ const saveFormat = (format: PrintFormat) => {
 }
 
 const FORMATS: { value: PrintFormat; label: string; hint: string; icon: string }[] = [
-  { value: 'roll', label: 'Rollo 80 mm', hint: 'Impresora térmica', icon: 'tabler-receipt' },
-  { value: 'a4', label: 'Hoja carta / A4', hint: 'Impresora común', icon: 'tabler-file-text' }
+  { value: 'roll', label: 'Rollo 80 mm', hint: 'Impresora de rollo, desde la PC', icon: 'tabler-receipt' },
+  { value: 'a4', label: 'Hoja carta / A4', hint: 'Impresora común, desde la PC', icon: 'tabler-file-text' }
 ]
 
 const usePrintFormat = () => {

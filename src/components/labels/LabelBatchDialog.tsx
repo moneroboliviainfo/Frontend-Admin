@@ -9,8 +9,8 @@
 // va en el envio", de varios productos a la vez.
 //
 // Lo que NO cambia entre pantallas, y por eso vive aca: las dos salidas
-// ("Imprimir etiqueta" por el driver de la PC y "Termica" por Bluetooth desde el
-// celular), el selector de tamaño, el desglose editable, los QR ocultos, el
+// ("Imprimir etiqueta" por el driver de la PC y "Desde el celular" por
+// Bluetooth), el selector de tamaño, el desglose editable, los QR ocultos, el
 // progreso con cancelacion y el wake lock.
 //
 // Lo que cambia lo pone cada pantalla: las filas (`rows`), como se agrupan y si
@@ -518,7 +518,7 @@ const LabelBatchDialog = ({ open, onClose, title, rows, groupBy = 'color', stock
 
           {total > 0 && !imprimiendo && (
             <Typography variant='caption' color='text.secondary'>
-              Por térmica va a tardar unos {Math.max(1, Math.round((Math.ceil(total / (size.perRow ?? 1)) * 3) / 60))}{' '}
+              Desde el celular va a tardar unos {Math.max(1, Math.round((Math.ceil(total / (size.perRow ?? 1)) * 3) / 60))}{' '}
               min. No bloquees la pantalla: al suspenderse se corta el Bluetooth.
             </Typography>
           )}
@@ -579,7 +579,7 @@ const LabelBatchDialog = ({ open, onClose, title, rows, groupBy = 'color', stock
                 onClick={imprimirTermica}
                 startIcon={<i className='tabler-bluetooth' />}
               >
-                Térmica{total > 0 ? ` (${total})` : ''}
+                Desde el celular{total > 0 ? ` (${total})` : ''}
               </Button>
             )}
           </>

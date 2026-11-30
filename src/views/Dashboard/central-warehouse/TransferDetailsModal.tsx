@@ -39,7 +39,11 @@ const reviewLabels = (transfer: BranchTransfer): Record<ReviewOutcome, string> =
 })
 
 const titleOf = (transfer: BranchTransfer) =>
-  transfer.type === 'branch_request' ? 'Pedido' : transfer.replenishment ? 'Reposición' : 'Envío'
+  transfer.type === 'branch_request'
+    ? 'Pedido'
+    : transfer.fromRequest && transfer.status === 'pending_dispatch'
+      ? 'Aviso de reposición'
+      : 'Reposición'
 
 const formatDate = (value: string | null) => (value ? new Date(value).toLocaleString('es-BO') : '—')
 
@@ -60,13 +64,13 @@ const timeline = (transfer: BranchTransfer): TimelineEvent[] => {
 
   // Un envio de la central nace despachado: la nota es la del envio. Pedidos y
   // reposiciones nacen pedidos y la nota es la de quien pidio
-  const startsRequested = isRequest || !!transfer.replenishment
+  const startsRequested = isRequest || !!transfer.fromRequest
 
   return (
     [
       {
         key: 'requested',
-        title: transfer.replenishment ? 'Pedido a la central' : `Pedido a ${origin}`,
+        title: transfer.fromRequest ? 'Aviso a la central' : `Pedido a ${origin}`,
         icon: 'tabler-clipboard-list',
         color: 'secondary',
         who: transfer.requestedBy?.name || '—',
@@ -82,11 +86,11 @@ const timeline = (transfer: BranchTransfer): TimelineEvent[] => {
         when: transfer.dispatchedAt,
 
         // En una reposicion la nota de la central al atender queda en notFoundNote
-        note: startsRequested ? (transfer.replenishment ? transfer.notFoundNote : null) : transfer.note
+        note: startsRequested ? (transfer.fromRequest ? transfer.notFoundNote : null) : transfer.note
       },
       {
         key: 'not-found',
-        title: transfer.replenishment ? 'Rechazada por la central' : `${origin} no lo encontró`,
+        title: transfer.fromRequest ? 'Aviso rechazado por la central' : `${origin} no lo encontró`,
         icon: 'tabler-circle-x',
         color: 'error',
         who: transfer.notFoundBy?.name || '—',
@@ -140,7 +144,7 @@ const TransferDetailsModal = ({ transfer, onClose, onAction }: Props) => {
   const labels = reviewLabels(transfer)
 
   // Reposicion sin atender: todavia no hay cantidades, solo las variantes pedidas
-  const awaitingQuantities = !!transfer.replenishment && transfer.items.every(item => item.dispatchedQuantity === null)
+  const awaitingQuantities = !!transfer.fromRequest && transfer.items.every(item => item.dispatchedQuantity === null)
 
   const canCancel = !!onAction && canDo(transfer, 'cancel', transfer.status === 'in_transit')
   const canMarkLost = !!onAction && canDo(transfer, 'markLost', transfer.status === 'in_transit')
@@ -153,7 +157,7 @@ const TransferDetailsModal = ({ transfer, onClose, onAction }: Props) => {
   const labelRows = labelRowsOf(transfer)
 
   const canLabel =
-    transfer.type === 'central_dispatch' &&
+    transfer.type === 'replenishment' &&
     (transfer.status === 'in_transit' || transfer.status === 'received') &&
     labelRows.length > 0
 
@@ -240,7 +244,7 @@ const TransferDetailsModal = ({ transfer, onClose, onAction }: Props) => {
                         color={item.dispatchedQuantity === null ? 'text.secondary' : 'inherit'}
                       >
                         {item.dispatchedQuantity ??
-                          (transfer.type === 'central_dispatch' && !transfer.replenishment ? item.quantity : '—')}
+                          (transfer.type === 'replenishment' && !transfer.fromRequest ? item.quantity : '—')}
                       </Typography>
                     </td>
                     <td>

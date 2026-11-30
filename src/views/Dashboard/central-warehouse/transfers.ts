@@ -1,5 +1,5 @@
 import type { LabelBatchRow } from '@/components/labels/LabelBatchDialog'
-import type { DispatchNote } from '@/utils/receptionReceipt'
+import type { DispatchNote, ReceptionReceipt } from '@/utils/receptionReceipt'
 import type {
   BranchTransfer,
   BranchTransferItem,
@@ -82,7 +82,34 @@ export const dispatchNoteOf = (transfer: BranchTransfer): DispatchNote => ({
       quantity: item.dispatchedQuantity ?? item.quantity ?? 0
     }))
     .filter(line => line.quantity > 0),
-  ...(transfer.replenishment && transfer.notFoundNote ? { note: transfer.notFoundNote } : {})
+  ...(transfer.fromRequest && transfer.notFoundNote ? { note: transfer.notFoundNote } : {})
+})
+
+// El comprobante de lo que la tienda conto al recibir. Se arma desde el
+// traslado ya recibido, asi que se puede reimprimir cuando se pierde el papel.
+//
+// `receivedLocation` (donde entro la mercaderia) no lo traen los traslados
+// viejos: ahi esa linea sale en blanco y el resto va completo
+export const receptionReceiptOf = (transfer: BranchTransfer): ReceptionReceipt => ({
+  transferId: transfer.id,
+  origin: transfer.sourceBranch?.name || 'Bodega Central',
+  destination: transfer.destinationBranch?.name || 'esta sucursal',
+  location:
+    transfer.receivedLocation === 'sales_floor'
+      ? 'Tienda'
+      : transfer.receivedLocation === 'warehouse'
+        ? 'Bodega de la sucursal'
+        : '—',
+  note: transfer.receiveNote || undefined,
+  receivedBy: transfer.receivedBy?.name || '—',
+  dispatchedBy: transfer.dispatchedBy?.name,
+  lines: transfer.items
+    .filter(item => (item.dispatchedQuantity ?? 0) > 0)
+    .map(item => ({
+      label: itemLabel(item),
+      dispatched: item.dispatchedQuantity ?? 0,
+      received: item.receivedQuantity ?? 0
+    }))
 })
 
 export const itemLabel = (item: BranchTransferItem) => {

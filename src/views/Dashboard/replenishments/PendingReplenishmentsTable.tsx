@@ -62,7 +62,7 @@ const PendingReplenishmentsTable = () => {
   const { data, isLoading, isError } = useBranchTransfers({
     page,
     limit: pageSize,
-    replenishment: true,
+    fromRequest: true,
     status: 'pending_dispatch',
     ...(search
       ? transferSearchParams(search)
@@ -81,7 +81,7 @@ const PendingReplenishmentsTable = () => {
       <Card>
         <CardHeader
           title='Por atender'
-          subheader='Variantes que piden las tiendas. Usted decide cuánto mandar de cada una; al atenderla sale de la bodega y aparece en Bodega Central → Envíos.'
+          subheader='Variantes que las tiendas avisaron que les faltan. Usted decide cuánto mandar de cada una; al atender el aviso sale de la bodega como reposición.'
         />
 
         <Box className='flex flex-wrap items-center justify-end gap-4 px-6 pb-4'>

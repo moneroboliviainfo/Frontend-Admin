@@ -110,7 +110,7 @@ const DispatchHistoryTable = () => {
       ...perspective,
 
       // Los pedidos entre tiendas no pasan por la bodega: viven en Pedidos entre sucursales
-      type: 'central_dispatch',
+      type: 'replenishment',
       ...(search
         ? transferSearchParams(search)
         : {
@@ -119,7 +119,7 @@ const DispatchHistoryTable = () => {
 
             // Omitido = reposiciones y envios propios juntos. Mandar `false` seria
             // "sin reposiciones", que no es lo que pide el switch apagado
-            ...(soloReposiciones ? { replenishment: true } : {}),
+            ...(soloReposiciones ? { fromRequest: true } : {}),
             ...rangeParams(rango)
           })
     },
@@ -176,8 +176,10 @@ const DispatchHistoryTable = () => {
     <>
       <Card>
         <CardHeader
-          title={isFilteredByBranch ? `Envíos de la bodega a ${selectedBranch.name}` : 'Envíos de la bodega'}
-          subheader='Un envío en camino puede anularse o marcarse como perdido. Una vez recibido, ya no.'
+          title={
+            isFilteredByBranch ? `Reposiciones a ${selectedBranch.name}` : 'Reposiciones de la bodega'
+          }
+          subheader='Todo lo que la bodega le manda a una tienda. En camino se puede anular o marcar perdida; una vez recibida, ya no.'
         />
 
         <Box className='flex flex-wrap items-center justify-end gap-4 px-6 pb-4'>
@@ -223,7 +225,7 @@ const DispatchHistoryTable = () => {
             />
           </Tooltip>
 
-          <Tooltip title='Los que salieron porque la tienda los pidió, no por decisión de la bodega' arrow>
+          <Tooltip title='Las que salieron porque la tienda avisó que le faltaba, no por decisión de la bodega' arrow>
             <FormControlLabel
               control={
                 <Switch
@@ -235,7 +237,7 @@ const DispatchHistoryTable = () => {
                   }}
                 />
               }
-              label='Solo reposiciones'
+              label='Solo por aviso'
             />
           </Tooltip>
 
@@ -282,8 +284,8 @@ const DispatchHistoryTable = () => {
               }
             >
               {pendingReview === 1
-                ? '1 envío llegó con menos de lo enviado y falta revisarlo.'
-                : `${pendingReview} envíos llegaron con menos de lo enviado y falta revisarlos.`}
+                ? '1 reposición llegó con menos de lo enviado y falta revisarla.'
+                : `${pendingReview} reposiciones llegaron con menos de lo enviado y falta revisarlas.`}
             </Alert>
           </Box>
         )}
@@ -292,7 +294,7 @@ const DispatchHistoryTable = () => {
 
         {isError ? (
           <Box sx={{ p: 4 }}>
-            <Alert severity='error'>Error al cargar los envíos.</Alert>
+            <Alert severity='error'>Error al cargar las reposiciones.</Alert>
           </Box>
         ) : isLoading ? (
           <Box sx={{ p: 6 }}>
@@ -306,14 +308,14 @@ const DispatchHistoryTable = () => {
               {search
                 ? `No hay ningún envío de la bodega con el número #${search}`
                 : hasRange(rango)
-                ? 'No hay envíos en ese rango de fechas'
+                ? 'No hay reposiciones en ese rango de fechas'
                 : soloFaltantes
-                ? 'No hay envíos con faltantes sin revisar'
+                ? 'No hay reposiciones con faltantes sin revisar'
                 : soloReposiciones
-                  ? 'No hay reposiciones en ese estado'
+                  ? 'No hay reposiciones por aviso en ese estado'
                   : isFilteredByBranch
                     ? `No hay envíos a ${selectedBranch.name} en ese estado`
-                    : 'No hay envíos en ese estado'}
+                    : 'No hay reposiciones en ese estado'}
             </Typography>
           </Box>
         ) : (
@@ -364,8 +366,8 @@ const DispatchHistoryTable = () => {
                         <Box className='flex flex-wrap items-center gap-2'>
                           <StageChip transfer={transfer} />
                           {/* Una reposicion atendida es un envio mas: solo se marca de donde vino */}
-                          {transfer.replenishment && (
-                            <Chip label='Reposición' size='small' variant='outlined' color='secondary' />
+                          {transfer.fromRequest && (
+                            <Chip label='Por aviso' size='small' variant='outlined' color='secondary' />
                           )}
                           {pendingReview && <PendingReviewChip />}
                         </Box>
@@ -390,7 +392,7 @@ const DispatchHistoryTable = () => {
                               tooltip={
                                 inTransit
                                   ? 'Imprimir el remito que acompaña al paquete (rollo u hoja)'
-                                  : 'Reimprimir el remito de este envío (rollo u hoja)'
+                                  : 'Reimprimir el remito de esta reposición (rollo u hoja)'
                               }
                               onRoll={() => printDispatchNote(dispatchNoteOf(transfer))}
                               onA4={() => printDispatchNoteA4(dispatchNoteOf(transfer))}
@@ -405,7 +407,7 @@ const DispatchHistoryTable = () => {
                           )}
 
                           {canPrintNote && isBluetoothAvailable() && (
-                            <Tooltip title='Remito por impresora térmica'>
+                            <Tooltip title='Remito desde el celular (por Bluetooth)'>
                               <IconButton size='small' onClick={() => printDispatchNoteBluetooth(dispatchNoteOf(transfer))}>
                                 <i className='tabler-bluetooth' />
                               </IconButton>

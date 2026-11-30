@@ -33,7 +33,7 @@ const MyReplenishment = () => {
   const [removing, setRemoving] = useState<number | null>(null)
   const [snackbar, setSnackbar] = useState<{ message: string; severity: 'success' | 'error' } | null>(null)
 
-  const { data, isLoading, isError } = useBranchTransfers({ replenishment: true, status: 'pending_dispatch', limit: 1 })
+  const { data, isLoading, isError } = useBranchTransfers({ fromRequest: true, status: 'pending_dispatch', limit: 1 })
   const removeItem = useRemoveReplenishmentItem()
 
   const open = data?.data?.[0] || null
@@ -72,7 +72,7 @@ const MyReplenishment = () => {
               {open && <StageChip transfer={open} />}
             </Box>
           }
-          subheader='Pida a la central las variantes que le faltan. No hace falta poner cantidad: la central decide cuánto manda. Lo que mande se recibe en Inventario → Envíos de la central.'
+          subheader='Avise a la central qué variantes le faltan. No hace falta poner cantidad: la central decide cuánto manda. Lo que mande se recibe en Inventario → Reposiciones de la central.'
           action={
             <Box className='flex flex-wrap gap-2'>
               {open && canDo(open, 'cancel', true) && (

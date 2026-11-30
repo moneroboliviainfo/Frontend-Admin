@@ -9,20 +9,15 @@ import Chip from '@mui/material/Chip'
 import Divider from '@mui/material/Divider'
 import Typography from '@mui/material/Typography'
 import Button from '@mui/material/Button'
-import Dialog from '@mui/material/Dialog'
-import DialogTitle from '@mui/material/DialogTitle'
-import DialogContent from '@mui/material/DialogContent'
-import DialogActions from '@mui/material/DialogActions'
 import Skeleton from '@mui/material/Skeleton'
 import Alert from '@mui/material/Alert'
 import Snackbar from '@mui/material/Snackbar'
-import CircularProgress from '@mui/material/CircularProgress'
 
-import CustomTextField from '@core/components/mui/TextField'
 import tableStyles from '@core/styles/table.module.css'
-import { useBranchTransfers, useMarkPickup } from '@/hooks/useBranchTransfers'
+import { useBranchTransfers } from '@/hooks/useBranchTransfers'
 import type { BranchTransfer, BranchTransferItem } from '@/types/api/branchTransfer'
 import { isRestockRequest } from '@/views/Dashboard/central-warehouse/transfers'
+import NotPickedUpModal from './NotPickedUpModal'
 
 const itemLabel = (item: BranchTransferItem) => {
   const productColor = item.variant?.productColor
@@ -39,37 +34,12 @@ const money = (value: string | null) => `Bs ${Number(value ?? 0).toFixed(2)}`
 
 const AwaitingPickupTable = () => {
   const [target, setTarget] = useState<BranchTransfer | null>(null)
-  const [note, setNote] = useState('')
   const [snackbar, setSnackbar] = useState<{ message: string; severity: 'success' | 'error' } | null>(null)
-
-  const markPickup = useMarkPickup()
 
   const { data, isLoading, isError } = useBranchTransfers({ awaitingPickup: true })
 
   // Lo pedido para la sucursal no espera a nadie: ya esta en el stock de la tienda
   const transfers = (data?.data || []).filter(transfer => !isRestockRequest(transfer))
-
-  const handleNotPickedUp = async () => {
-    if (!target) return
-
-    try {
-      await markPickup.mutateAsync({
-        transferId: target.id,
-        data: { status: 'not_picked_up', note: note.trim() }
-      })
-
-      setSnackbar({ message: `Pedido #${target.id} marcado como no retirado`, severity: 'success' })
-      setTarget(null)
-      setNote('')
-    } catch (error: any) {
-      setSnackbar({ message: error?.response?.data?.message || 'No se pudo marcar', severity: 'error' })
-    }
-  }
-
-  // El motivo es obligatorio SIEMPRE desde el 24/11/2026: todo pedido para un
-  // cliente se cobra al encargarlo, asi que marcarlo no retirado siempre le
-  // hace perder plata y la nota queda como constancia de por que
-  const pierdeElAnticipo = !!target?.advancePaidAt && !target?.advanceForfeited
 
   return (
     <>
@@ -189,57 +159,11 @@ const AwaitingPickupTable = () => {
         )}
       </Card>
 
-      <Dialog open={!!target} onClose={() => setTarget(null)} maxWidth='xs' fullWidth>
-        <DialogTitle>Marcar como no retirado</DialogTitle>
-
-        <DialogContent>
-          <Alert severity='warning' sx={{ mb: 4 }}>
-            La prenda <strong>deja de estar apartada</strong> para {target?.customerName || 'el cliente'} y vuelve a
-            estar disponible para la venta. Esta acción no se puede deshacer.
-          </Alert>
-
-          {/* Si pago un anticipo y todavia no lo perdio, marcarlo aca se lo hace perder */}
-          {pierdeElAnticipo && (
-            <Alert severity='error' sx={{ mb: 4 }}>
-              El cliente <strong>pierde los {money(target.advanceAmount)}</strong> que pagó al encargar el pedido.
-              Confírmelo con él antes de marcarlo.
-            </Alert>
-          )}
-
-          <CustomTextField
-            fullWidth
-            multiline
-            rows={2}
-            label='Motivo'
-            placeholder='El cliente desistió del pedido'
-            value={note}
-            onChange={e => setNote(e.target.value)}
-            error={!note.trim()}
-            helperText={
-              !note.trim()
-                ? pierdeElAnticipo
-                  ? 'Obligatorio: queda como constancia de que perdió lo que pagó'
-                  : 'Obligatorio'
-                : ''
-            }
-          />
-        </DialogContent>
-
-        <DialogActions>
-          <Button onClick={() => setTarget(null)} color='secondary' disabled={markPickup.isPending}>
-            Volver
-          </Button>
-          <Button
-            onClick={handleNotPickedUp}
-            variant='contained'
-            color='error'
-            disabled={markPickup.isPending || !note.trim()}
-            startIcon={markPickup.isPending ? <CircularProgress size={16} /> : undefined}
-          >
-            {markPickup.isPending ? 'Marcando...' : 'Confirmar'}
-          </Button>
-        </DialogActions>
-      </Dialog>
+      <NotPickedUpModal
+        transfer={target}
+        onClose={() => setTarget(null)}
+        showMessage={(message, severity) => setSnackbar({ message, severity })}
+      />
 
       <Snackbar
         open={!!snackbar}

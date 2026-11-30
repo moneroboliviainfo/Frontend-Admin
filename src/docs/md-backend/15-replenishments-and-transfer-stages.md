@@ -1,10 +1,15 @@
-# Reposiciones y etapas de los traslados
+# Avisos de reposición y etapas de los traslados
 
 Dos cosas nuevas sobre `/branch-transfers` (ver
 [11-central-warehouse-and-branch-transfers.md](11-central-warehouse-and-branch-transfers.md)):
 
-1. **Reposiciones**: una tienda le **pide** mercadería a la bodega principal.
-   Hasta ahora un envío solo nacía cuando la central decidía mandarlo.
+1. **Avisos de reposición**: una tienda le **avisa** a la bodega principal qué
+   mercadería necesita, y la central se la manda como una **reposición**.
+   Nombres desde el 26/11: **reposición** = todo lo que la central le manda a
+   una tienda (`type: "replenishment"`); **aviso de reposición** = lo que la
+   tienda le pide (`fromRequest: true`). Antes, a lo que manda la central se
+   le decía "envío" y al aviso, "reposición" (ver el changelog
+   [17](17-changelog-2026-11.md)).
 2. **Etapa y acciones calculadas por el backend** (`stage`, `stageLabel`,
    `allowedActions`) en **todos** los traslados: el front ya no tiene que
    deducir qué mostrar ni qué botones habilitar a partir de `status`, plazos,
@@ -15,73 +20,73 @@ Todas las rutas van bajo `/api` (omitido acá). Confirmá los shapes en Swagger
 
 ---
 
-## 1. Reposiciones
+## 1. Avisos de reposición
 
 ### 1.1 La idea
 
 - La tienda pide **solo qué variantes** necesita, **sin cantidad**. Cuánto se
-  manda de cada una lo decide la central al atenderla.
-- **No hace falta que haya stock en la central** para pedir: la reposición
-  queda esperando hasta que la central la atienda.
-- Cada tienda tiene **una sola reposición abierta** a la vez. Pedir de nuevo
-  **agrega** las variantes a la que ya está abierta (las que ya estaban se
-  ignoran). Funciona como un "carrito de reposición".
-- Internamente es un envío de la central (`type: "central_dispatch"`) con
-  **`replenishment: true`**. Una vez atendida, sigue **exactamente** el
-  flujo de un envío: recibir (entra al **depósito** de la tienda), marcar
+  manda de cada una lo decide la central al atenderlo.
+- **No hace falta que haya stock en la central** para avisar: el aviso
+  queda esperando hasta que la central lo atienda.
+- Cada tienda tiene **un solo aviso abierto** a la vez. Avisar de nuevo
+  **agrega** las variantes al que ya está abierto (las que ya estaban se
+  ignoran). Funciona como un "carrito".
+- Internamente es una reposición (`type: "replenishment"`) con
+  **`fromRequest: true`** que todavía no salió. Una vez atendido, sigue
+  **exactamente** el flujo de cualquier reposición: recibir (entra al **depósito** de la tienda), marcar
   perdido, revisar faltantes.
 
 ```
 TIENDA (MANAGER/CASHIER)                         CENTRAL (ADMIN/SUPERVISOR)
-POST /branch-transfers/replenishments
+POST /branch-transfers/replenishment-requests
   → status "pending_dispatch"  (no mueve stock)
   ↺ agregar variantes / quitar variantes
-  ↺ anular                                       ve "Por atender" (replenishmentsPending)
-                                                 POST /branch-transfers/replenishments/:id/dispatch
+  ↺ anular                                       ve "Aviso por atender" (replenishmentRequestsPending)
+                                                 POST /branch-transfers/replenishment-requests/:id/attend
                                                    ├─ manda algo → "in_transit" (sale de la bodega ahora)
-                                                   └─ todo en 0  → "not_found" (rechazada, nota obligatoria)
+                                                   └─ todo en 0  → "not_found" (aviso rechazado, nota obligatoria)
 POST /branch-transfers/receive/:id   { ..., "location?": "sales_floor" }
   → "received", entra al DEPÓSITO de la tienda (por defecto)
     o directo al PISO con "location": "sales_floor" (vendible al instante)
 POST /stock-transfers (warehouse_to_floor) solo si entró al depósito
 ```
 
-### 1.2 Pedir (o agregar variantes)
+### 1.2 Avisar (o agregar variantes)
 
 ```
-POST /branch-transfers/replenishments                  (MANAGER, CASHIER)
+POST /branch-transfers/replenishment-requests                  (MANAGER, CASHIER)
 {
   "variantIds": [12, 13, 40],
   "note?": "Se acabaron las M y L"
 }
-→ 201 BranchTransfer   (la reposición abierta de la tienda, con todas sus líneas)
+→ 201 BranchTransfer   (el aviso abierto de la tienda, con todas sus líneas)
 ```
 
-- Si la tienda **no tiene** reposición abierta, se crea. Si **ya tiene**, se
+- Si la tienda **no tiene** un aviso abierto, se crea. Si **ya tiene**, se
   le agregan las variantes que no estén; las repetidas se ignoran (no es
   error).
 - `note` se **agrega** a la nota existente en una línea nueva (no la
   reemplaza).
 - Cada línea nueva tiene **`quantity: null`** (no hay cantidad pedida).
-- `requestedBy` es quien **abrió** la reposición; si otro agrega variantes
+- `requestedBy` es quien **abrió** el aviso; si otro agrega variantes
   después, no queda registrado quién.
 
 Errores:
 - `400` si `variantIds` está vacío, trae repetidos o algo que no es un entero
   positivo.
 - `404 Variante(s) no encontrada(s): 12, 99` (no existe o está borrada).
-- `403` para ADMIN/SUPERVISOR: piden las tiendas, la central atiende.
+- `403` para ADMIN/SUPERVISOR: avisan las tiendas, la central atiende.
 
 Respuesta (la tienda la ve así mientras espera):
 
 ```jsonc
 {
   "id": 57,
-  "type": "central_dispatch",
-  "replenishment": true,
+  "type": "replenishment",
+  "fromRequest": true,
   "status": "pending_dispatch",
   "stage": "awaiting_central",
-  "stageLabel": "Esperando a la central",
+  "stageLabel": "Aviso enviado",
   "allowedActions": ["addVariants", "removeVariant", "cancel"],
   "pendingReview": false,
   "note": "Se acabaron las M y L\nTambién el jean 32",   // las notas se suman, una por línea
@@ -103,29 +108,29 @@ Respuesta (la tienda la ve así mientras espera):
 }
 ```
 
-La central ve **la misma** reposición con `stage: "to_attend"`,
-`stageLabel: "Por atender"` y `allowedActions: ["attend"]` — la central no
-la anula: si no la va a mandar, la **rechaza** al atenderla (todo en 0, ver
+La central ve **el mismo** aviso con `stage: "to_attend"`,
+`stageLabel: "Aviso por atender"` y `allowedActions: ["attend"]` — la central no
+lo anula: si no lo va a mandar, lo **rechaza** al atenderlo (todo en 0, ver
 §1.4 y §1.5).
 
 ### 1.3 Quitar una variante
 
 ```
-DELETE /branch-transfers/replenishments/:id/items/:itemId     (MANAGER, CASHIER)
+DELETE /branch-transfers/replenishment-requests/:id/items/:itemId     (MANAGER, CASHIER)
 → 200 BranchTransfer
 ```
 
 - `itemId` es el `id` de la línea (`items[].id`), **no** el `variantId`.
-- Solo mientras está pendiente (`409 No se puede quitar variantes de la
-  reposición: el traslado #N ya fue despachado`, etc.).
-- Si era **la última**, la reposición queda **anulada** (`cancelled`, con
-  `cancelNote: "Se quitó la última variante de la reposición"`), no vacía.
-- Otra tienda, o un id que no es reposición → `404`.
+- Solo mientras está pendiente (`409 No se puede quitar variantes del
+  aviso: el traslado #N ya fue despachado`, etc.).
+- Si era **la última**, el aviso queda **anulado** (`cancelled`, con
+  `cancelNote: "Se quitó la última variante del aviso"`), no vacío.
+- Otra tienda, o un id que no es un aviso → `404`.
 
 ### 1.4 Atender o rechazar (la central)
 
 **Para armar la pantalla** la central necesita, por línea, cuánto hay en la
-bodega. El detalle de la reposición **no** trae el stock: pedilo por color
+bodega. El detalle del aviso **no** trae el stock: pedilo por color
 de producto (cada línea trae `variant.productColor.id`) con
 `GET /variants/:productColorId?branchId=<destinationBranchId>` — el
 `branchId` es **obligatorio** para ADMIN/SUPERVISOR (sin él, `403`). Usá la
@@ -136,7 +141,7 @@ Agrupá las líneas por `productColor.id` para hacer una llamada por color, no
 por línea. Ofrecé como máximo de cada línea su `centralWarehouseStock`.
 
 ```
-POST /branch-transfers/replenishments/:id/dispatch      (ADMIN, SUPERVISOR)
+POST /branch-transfers/replenishment-requests/:id/attend      (ADMIN, SUPERVISOR)
 {
   "items": [
     { "transferItemId": 31, "quantity": 6 },
@@ -152,12 +157,12 @@ POST /branch-transfers/replenishments/:id/dispatch      (ADMIN, SUPERVISOR)
   `0` = esa variante no se manda.
 - **Alguna línea > 0** → `in_transit`. El stock sale del depósito de la
   bodega **en este momento** (al pedir no se movió nada). `note` es opcional.
-- **Todas en 0** → **rechazada**: `status: "not_found"`, `note`
+- **Todas en 0** → **aviso rechazado**: `status: "not_found"`, `note`
   **obligatoria**.
-- La nota de la central queda en **`notFoundNote`** (en una reposición ese
+- La nota de la central queda en **`notFoundNote`** (en un aviso ese
   campo es "nota de la central", no "no encontrado"). `notFoundBy` /
   `notFoundAt` solo se llenan si la rechazó.
-- Lo que no se manda **no es un faltante**: una reposición nunca queda
+- Lo que no se manda **no es un faltante**: un aviso atendido nunca queda
   "por revisar" por eso.
 
 Errores:
@@ -166,78 +171,78 @@ Errores:
 - `400 La línea 31 no es de este traslado...` — la tienda **quitó** esa
   variante. Recargá.
 - `400 Stock insuficiente en la bodega principal para la variante 12: disponible 4, solicitado 6` — no se hace parcial: bajá esa cantidad.
-- `400 No se manda nada (se rechaza la reposición): la nota es obligatoria`.
-- `409 No se puede atender la reposición: el traslado #N fue anulado` — la
-  tienda la anuló mientras tanto.
-- `404 Reposición #N no encontrada` — el id es un envío normal o un pedido.
-- `404 Variant ID N not found` — una variante se borró mientras la
-  reposición esperaba: mandala en `0`.
+- `400 No se manda nada (se rechaza el aviso): la nota es obligatoria`.
+- `409 No se puede atender el aviso: el traslado #N fue anulado` — la
+  tienda lo anuló mientras tanto.
+- `404 Aviso de reposición #N no encontrado` — el id es una reposición directa o un pedido.
+- `404 Variant ID N not found` — una variante se borró mientras el
+  aviso esperaba: mandala en `0`.
 
 ### 1.5 Anular
 
-`POST /branch-transfers/cancel/:id` (el mismo de siempre). Para reposiciones:
+`POST /branch-transfers/cancel/:id` (el mismo de siempre). Para avisos:
 
-| Estado | La tienda que la pidió (M/C) | ADMIN / SUPERVISOR |
+| Estado | La tienda que avisó (M/C) | ADMIN / SUPERVISOR |
 |---|---|---|
-| `pending_dispatch` | ✅ (no mueve stock) | ❌ `409` — se **rechaza** al atenderla |
+| `pending_dispatch` | ✅ (no mueve stock) | ❌ `409` — se **rechaza** al atenderlo |
 | `in_transit` | ❌ `409` | ✅ vuelve a la bodega **lo que se despachó** (nota obligatoria) |
 
-Para **rechazar** una reposición, la central usa `dispatch` con todo en 0
-(queda `not_found` = "Rechazada", nota obligatoria) — `cancel` sobre una
-reposición pendiente da `409`. Así "la central la rechazó" y "la tienda la
+Para **rechazar** un aviso, la central usa `attend` con todo en 0
+(queda `not_found` = "Aviso rechazado", nota obligatoria) — `cancel` sobre un
+aviso pendiente da `409`. Así "la central lo rechazó" y "la tienda lo
 anuló" nunca se confunden.
 
-Si la tienda se **desactivó** mientras la reposición esperaba, atenderla
+Si la tienda se **desactivó** mientras el aviso esperaba, atenderlo
 mandando algo da `409 ... está inactiva`: se rechaza (todo en 0).
 
 ### 1.6 Recibir, perdido, faltantes
 
-Igual que un envío normal ([11 §3 y §4](11-central-warehouse-and-branch-transfers.md)):
+Igual que cualquier reposición ([11 §3 y §4](11-central-warehouse-and-branch-transfers.md)):
 se reciben **solo las líneas que salieron** (`dispatchedQuantity > 0`).
 **Todo** entra a un mismo lugar, que elige la tienda con `location`: depósito
-(por defecto) o directo al piso (`"sales_floor"`). Como la tienda suele pedir
-reposición porque le falta en el piso, lo normal es ofrecer "Recibir al piso"
+(por defecto) o directo al piso (`"sales_floor"`). Como la tienda suele avisar
+porque le falta en el piso, lo normal es ofrecer "Recibir al piso"
 como opción principal. Para repartir, recibí todo en un lugar y mové el resto
 con `/stock-transfers`.
 
-En el kardex y el Excel, una reposición se ve igual que un envío: salida
-`envio_bodega` ("Envío desde bodega") en la bodega al atenderla, `recepcion`
-en la tienda al recibirla, `envio_anulado` si se anula en camino (ver
-[11 §8](11-central-warehouse-and-branch-transfers.md)). Mientras está
+En el kardex y el Excel, una reposición por aviso se ve igual que cualquier reposición: salida
+`reposicion_bodega` ("Reposición desde bodega") en la bodega al atender el aviso, `recepcion`
+en la tienda al recibirla, `reposicion_anulada` si se anula en camino (ver
+[11 §8](11-central-warehouse-and-branch-transfers.md)). Mientras el aviso está
 pendiente o si se rechaza, no aparece en el kardex (no movió stock).
 
-### 1.7 Una sola abierta: casos raros
+### 1.7 Un solo aviso abierto: casos raros
 
-- Dos cajeros piden a la vez → terminan en la **misma** reposición.
-- La tienda agrega variantes **mientras** la central la está atendiendo →
-  como ya no está pendiente, se crea una **reposición nueva** con esas
+- Dos cajeros avisan a la vez → terminan en el **mismo** aviso.
+- La tienda agrega variantes **mientras** la central lo está atendiendo →
+  como ya no está pendiente, se crea un **aviso nuevo** con esas
   variantes.
 
 ---
 
-## 2. Marca "ya se pidió reposición" en las variantes
+## 2. Marca "ya se avisó" en las variantes
 
 Todas las respuestas de stock del panel traen, por variante:
 
 ```jsonc
 { "id": 12, "availableStock": 0, "warehouseStock": 0, "centralWarehouseStock": 40,
-  "inTransitStock": 0, "pendingReplenishment": true }
+  "inTransitStock": 0, "pendingReplenishmentRequest": true }
 ```
 
-| Dónde | `pendingReplenishment` |
+| Dónde | `pendingReplenishmentRequest` |
 |---|---|
-| `GET /variants`, `GET /variants/:id` (con la sucursal) | la variante está en la reposición **pendiente de esa sucursal** |
-| `GET /products/:id`, `GET /outfits/:id` (vista general, sin sucursal) | está en la reposición pendiente de **alguna** tienda |
-| `GET /variants/branch-stock/...` | un `pendingReplenishment` **por tienda** (para la central al armar un envío) |
+| `GET /variants`, `GET /variants/:id` (con la sucursal) | la variante está en el aviso **pendiente de esa sucursal** |
+| `GET /products/:id`, `GET /outfits/:id` (vista general, sin sucursal) | está en el aviso pendiente de **alguna** tienda |
+| `GET /variants/branch-stock/...` | un `pendingReplenishmentRequest` **por tienda** (para la central al armar una reposición) |
 | storefront (`web-page/*`) | **no viene** |
 
-- Es un **sí/no**, no una cantidad (las reposiciones no tienen cantidad).
-- Se calcula al consultar: **desaparece sola** cuando la reposición se
+- Es un **sí/no**, no una cantidad (los avisos no tienen cantidad).
+- Se calcula al consultar: **desaparece sola** cuando el aviso se
   atiende (pasa a `inTransitStock`), se rechaza o se anula.
 - No se actualiza sola en pantalla: si otro cajero pidió hace un momento, la
   pantalla muestra lo viejo hasta recargar. Como pedir una variante repetida
   **no es error** (se ignora), eso no rompe nada.
-- Para abrir la reposición: `GET /branch-transfers?replenishment=true&status=pending_dispatch`.
+- Para abrir el aviso: `GET /branch-transfers?fromRequest=true&status=pending_dispatch`.
 
 ---
 
@@ -246,51 +251,53 @@ Todas las respuestas de stock del panel traen, por variante:
 ### Filtro nuevo
 
 ```
-GET /branch-transfers?replenishment=true|false
+GET /branch-transfers?fromRequest=true|false
 ```
 
-`true` = solo reposiciones; `false` = sin reposiciones; omitido = todo. Se
+`true` = solo avisos (pendientes, atendidos o rechazados); `false` = el resto; omitido = todo. Se
 combina con los demás filtros:
 
 | Pantalla | Query |
 |---|---|
-| Central: "Reposiciones por atender" | `replenishment=true&status=pending_dispatch` |
-| Tienda: "Mi reposición abierta" | `replenishment=true&status=pending_dispatch` (0 o 1 resultado) |
-| Tienda: historial de reposiciones | `replenishment=true` |
-| Envíos que mandó la central por su cuenta | `type=central_dispatch&replenishment=false` |
-| Todo lo que llega de la central | `type=central_dispatch` |
+| Central: "Avisos por atender" | `fromRequest=true&status=pending_dispatch` |
+| Tienda: "Mi aviso abierto" | `fromRequest=true&status=pending_dispatch` (0 o 1 resultado) |
+| Tienda: historial de avisos | `fromRequest=true` |
+| Reposiciones que mandó la central por su cuenta | `type=replenishment&fromRequest=false` |
+| Todo lo que llega de la central | `type=replenishment` |
 
 ### `pending-count`
 
 ```
-→ { "toDispatch": 1, "replenishmentsPending": 1, "toReceive": 2, "inTransit": 0,
-    "pendingReview": 1, "awaitingPickup": 3, "pendingRefunds": 0 }
+→ { "toDispatch": 1, "replenishmentRequestsPending": 1, "toReceive": 2, "inTransit": 0,
+    "returnsToReceive": 0, "pendingReview": 1, "awaitingPickup": 3, "pendingRefunds": 0,
+    "awaitingPayment": 1 }
 ```
 
 | Campo | Cambio |
 |---|---|
-| `replenishmentsPending` | **nuevo**. Tienda: `1` si tiene su reposición abierta, si no `0`. Central (sin `branchId`): cuántas tiendas esperan ser atendidas |
-| `toDispatch` | ya **no** cuenta reposiciones (antes, sin `branchId`, contaba todo lo `pending_dispatch`). Para una tienda no cambia nada |
-| `toReceive` | incluye las reposiciones atendidas en camino a la tienda (como los envíos) |
+| `replenishmentRequestsPending` | **nuevo**. Tienda: `1` si tiene su aviso abierto, si no `0`. Central (sin `branchId`): cuántas tiendas esperan ser atendidas |
+| `toDispatch` | ya **no** cuenta avisos (antes, sin `branchId`, contaba todo lo `pending_dispatch`). Para una tienda no cambia nada |
+| `toReceive` | incluye todas las reposiciones en camino a la tienda (directas o por aviso) |
 | `awaitingPickup` | ya no cuenta pedidos recibidos **sin ninguna prenda** (llegó todo en 0) |
+| `awaitingPayment` | **nuevo (27/11)**. Pedidos por QR sin pagar (`pending_payment`, QR vivo o vencido) que hizo **mi tienda**. Un QR vencido no se anula solo: la tienda genera otro QR o anula |
 
-**Contador de la tienda** (lo que requiere acción): `toDispatch + toReceive +
-awaitingPickup + pendingRefunds`. **No** sumes `inTransit` (informativo) ni
-`pendingReview` (solo lo resuelve la central). `replenishmentsPending` en la
+**Contador de la tienda** (lo que requiere acción): `awaitingPayment +
+toDispatch + toReceive + awaitingPickup + pendingRefunds`. **No** sumes `inTransit` (informativo) ni
+`pendingReview` (solo lo resuelve la central). `replenishmentRequestsPending` en la
 tienda tampoco es una acción (espera a la central): mostralo como estado.
 
-**Contador de la central**: `replenishmentsPending + pendingReview` (+
+**Contador de la central**: `replenishmentRequestsPending + pendingReview` (+
 `returnsToReceive` desde el 23/10, ver [16](16-central-returns.md)).
 
 ### Forma: lo que cambia en cada traslado
 
 ```jsonc
 {
-  "replenishment": true,               // nuevo; false en envíos normales y pedidos
-  "notFoundNote": "Las L no había",    // en una reposición = nota de la central
+  "fromRequest": true,               // true = salió de un aviso; false en reposiciones directas y en los otros tipos
+  "notFoundNote": "Las L no había",    // en un aviso = nota de la central
   "items": [
     { "id": 31, "variantId": 12,
-      "quantity": null,                // ⚠️ null en reposiciones (no hay cantidad pedida)
+      "quantity": null,                // ⚠️ null en avisos (no hay cantidad pedida)
       "dispatchedQuantity": 6,         // lo que mandó la central (null = no atendida)
       "receivedQuantity": null }
   ],
@@ -302,9 +309,9 @@ tienda tampoco es una acción (espera a la central): mostralo como estado.
 }
 ```
 
-En una reposición, para mostrar la línea usá `dispatchedQuantity` ("mandado"),
+En un aviso, para mostrar la línea usá `dispatchedQuantity` ("mandado"),
 no `quantity`. No calcules "no encontrado" (`quantity − dispatchedQuantity`)
-en reposiciones.
+en avisos.
 
 ---
 
@@ -335,7 +342,7 @@ backend igual valida cada acción (si la pantalla quedó vieja, responde
 | Acción | Endpoint / qué hace el front |
 |---|---|
 | `dispatch` | `POST /branch-transfers/dispatch/:id` |
-| `attend` | `POST /branch-transfers/replenishments/:id/dispatch` (atender o rechazar) |
+| `attend` | `POST /branch-transfers/replenishment-requests/:id/attend` (atender o rechazar el aviso) |
 | `receive` | `POST /branch-transfers/receive/:id` — en una devolución (`type: "central_return"`, la ve la central): `POST /branch-transfers/returns/:id/receive` |
 | `cancel` | `POST /branch-transfers/cancel/:id` |
 | `markLost` | `POST /branch-transfers/mark-lost/:id` |
@@ -344,10 +351,10 @@ backend igual valida cada acción (si la pantalla quedó vieja, responde
 | `generateQr` | `POST /payments/generate-qr/request/:id` |
 | `pickupInPos` | abrir el POS con este `branchTransferId` (venta de retiro) |
 | `markNotPickedUp` | `POST /branch-transfers/pickup/:id` con `{ status: "not_picked_up", note }` (nota obligatoria: el cliente pierde el anticipo) |
-| `addVariants` | `POST /branch-transfers/replenishments` |
-| `removeVariant` | `DELETE /branch-transfers/replenishments/:id/items/:itemId` (por línea) |
+| `addVariants` | `POST /branch-transfers/replenishment-requests` (agregar al aviso) |
+| `removeVariant` | `DELETE /branch-transfers/replenishment-requests/:id/items/:itemId` (por línea) |
 
-### 4.2 Envío de la central (`central_dispatch`, `replenishment: false`)
+### 4.2 Reposición directa (`replenishment`, `fromRequest: false`)
 
 | `status` | Tienda destino | Central |
 |---|---|---|
@@ -356,14 +363,14 @@ backend igual valida cada acción (si la pantalla quedó vieja, responde
 | `cancelled` | `cancelled` · Anulado | ídem |
 | `lost` | `lost` · Perdido | ídem |
 
-### 4.3 Reposición (`central_dispatch`, `replenishment: true`)
+### 4.3 Aviso de reposición → reposición (`replenishment`, `fromRequest: true`)
 
 | `status` | Tienda que la pidió | Central |
 |---|---|---|
-| `pending_dispatch` | `awaiting_central` · Esperando a la central · `[addVariants, removeVariant, cancel]` | `to_attend` · Por atender · `[attend]` |
+| `pending_dispatch` | `awaiting_central` · Aviso enviado · `[addVariants, removeVariant, cancel]` | `to_attend` · Aviso por atender · `[attend]` |
 | `in_transit` | `to_receive` · Por recibir · `[receive]` | `in_transit` · En camino · `[cancel, markLost]` |
-| `not_found` | `rejected` · Rechazada | ídem |
-| `received` / `cancelled` / `lost` | como el envío | ídem |
+| `not_found` | `rejected` · Aviso rechazado | ídem |
+| `received` / `cancelled` / `lost` | como la reposición directa | ídem |
 
 ### 4.4 Pedido entre sucursales (`branch_request`)
 
@@ -372,7 +379,7 @@ A = tienda que pidió (destino), B = tienda que despacha (origen).
 Dos clases (desde el 24/11, ver [11 §5.3](11-central-warehouse-and-branch-transfers.md)):
 **para un cliente** (`forCustomer: true`, siempre cobrado) y **pedido
 para la tienda** (`forCustomer: false`, sin cobro ni cliente). Son iguales
-hasta que A lo recibe; ahí la reposición termina en "Recibido".
+hasta que A lo recibe; ahí el pedido para la tienda termina en "Recibido".
 
 | Situación | A | B | Central |
 |---|---|---|---|
@@ -381,7 +388,7 @@ hasta que A lo recibe; ahí la reposición termina en "Recibido".
 | `pending_dispatch` | `awaiting_dispatch` · Esperando despacho · `[cancel]` | `to_dispatch` · Por despachar · `[dispatch]` | `awaiting_dispatch` · `[cancel]` |
 | `in_transit` | `to_receive` · Por recibir · `[receive]` | `in_transit` · En camino | `in_transit` · `[markLost]` |
 | `not_found` | `not_found` · No encontrado | ídem | ídem |
-| `received`, **reposición** | `received` · Recibido | `delivered` · Entregado | `received` |
+| `received`, **pedido para la tienda** | `received` · Recibido | `delivered` · Entregado | `received` |
 | `received`, para un cliente, esperando | `awaiting_customer` · Esperando al cliente · `[pickupInPos, markNotPickedUp]` | `delivered` · Entregado | `awaiting_customer` |
 | `received`, venta de retiro vigente | `picked_up` · Retirado | `delivered` | `picked_up` |
 | `received`, marcado no retirado | `not_picked_up` · No retirado | `delivered` | `not_picked_up` |
@@ -442,17 +449,17 @@ Alternativa — organizar por **propósito**, no por endpoint: dos menús.
 
 | Pestaña | Quién | Query |
 |---|---|---|
-| Reposición | Tienda | `replenishment=true&status=pending_dispatch` → editar su "carrito" (`addVariants`/`removeVariant`), anular; historial con `replenishment=true` |
-| Envíos de la central | Tienda | `type=central_dispatch` (envíos + reposiciones atendidas) → `receive` |
+| Aviso de reposición | Tienda | `fromRequest=true&status=pending_dispatch` → editar su "carrito" (`addVariants`/`removeVariant`), anular; historial con `fromRequest=true` |
+| Reposiciones de la central | Tienda | `type=replenishment` (directas + avisos atendidos) → `receive` |
 | Bodega ↔ Tienda | Tienda | `/stock-transfers` (ver [06](06-inventory-and-warehouse.md)) |
 | Devoluciones a la bodega | Tienda | `type=central_return` → "Devolver a bodega" (`POST /branch-transfers/returns`), `cancel` mientras va en camino (ver [16](16-central-returns.md)) |
 | Devoluciones por recibir | Central | `type=central_return&status=in_transit` → `receive` (`returns/:id/receive`) |
-| Por atender | Central | `replenishment=true&status=pending_dispatch` → pantalla de atención: por línea, variante + `centralWarehouseStock` + cantidad a mandar |
-| Nuevo envío / En camino / Por revisar | Central | como en [11 §9](11-central-warehouse-and-branch-transfers.md) |
+| Aviso por atender | Central | `fromRequest=true&status=pending_dispatch` → pantalla de atención: por línea, variante + `centralWarehouseStock` + cantidad a mandar |
+| Nueva reposición / En camino / Por revisar | Central | como en [11 §9](11-central-warehouse-and-branch-transfers.md) |
 
-En el catálogo/inventario de la tienda: botón **"Pedir reposición"** por
-variante (o selección múltiple), deshabilitado con la marca "Reposición
-pedida" si `pendingReplenishment` es `true`.
+En el catálogo/inventario de la tienda: botón **"Avisar a la central"** por
+variante (o selección múltiple), deshabilitado con la marca "Ya se avisó"
+si `pendingReplenishmentRequest` es `true`.
 
 **Menú "Pedidos entre sucursales"**: "Que pedí"
 (`type=branch_request&direction=incoming`) y "Que me pidieron"
@@ -482,22 +489,63 @@ mira.
 |---|---|
 | Pedido para un cliente | `type: "branch_request"`, `forCustomer: true` |
 | Pedido para la tienda | `type: "branch_request"`, `forCustomer: false` |
-| Envío de la central | `type: "central_dispatch"`, `replenishment: false` |
-| Reposición de la central (la pidió la tienda) | `type: "central_dispatch"`, `replenishment: true` |
+| Reposición directa (la central la mandó por su cuenta) | `type: "replenishment"`, `fromRequest: false` |
+| Aviso de reposición (mientras espera) / reposición por aviso (ya atendido) | `type: "replenishment"`, `fromRequest: true` |
 | Devolución a la central | `type: "central_return"` |
 
 Columnas comunes: número, tipo, origen → destino, `stageLabel`, fecha
 (`requestedAt`) y quién lo pidió. Los datos del cliente y del anticipo solo
-existen en los pedidos para un cliente; en una reposición de la central
+existen en los pedidos para un cliente; en un aviso de reposición
 pendiente, `items.quantity` viene `null`.
 
-**Chips / pestañas** = filtros que ya existen: Todos · Pedidos para clientes
-(`forCustomer=true`) · Pedidos para la tienda (`forCustomer=false`) ·
-Envíos de la central (`type=central_dispatch&replenishment=false`) ·
-Reposiciones de la central (`replenishment=true`) · Devoluciones
-(`type=central_return`) · Esperando al cliente (`awaitingPickup=true`) ·
-Devolución pendiente (`pendingRefund=true`) · Por revisar
-(`discrepancyStatus=pending_review`). Badges: `GET /branch-transfers/pending-count`.
+**Filtros: dos preguntas separadas, no una fila de 11 chips.** Mezclar en
+una sola fila "qué tengo que hacer" (Por recibir, Por despachar…) con "qué
+clase de traslado es" (Pedidos, Reposiciones…) satura la pantalla. Se
+separan así (desde el 27/11):
+
+**1. Chips "Por hacer"**, con el contador de
+`GET /branch-transfers/pending-count`. Cada rol ve solo los suyos, más
+**Todos** (sin filtro):
+
+| Rol | Chip | Contador | Query de la lista |
+|---|---|---|---|
+| Tienda | Esperando pago | `awaitingPayment` | `status=pending_payment` |
+| Tienda | Por despachar | `toDispatch` | `status=pending_dispatch&direction=outgoing` |
+| Tienda | Por recibir | `toReceive` | `status=in_transit&direction=incoming` |
+| Tienda | Esperando al cliente | `awaitingPickup` | `awaitingPickup=true` |
+| Tienda | Devolver dinero | `pendingRefunds` | `pendingRefund=true` |
+| Central | Avisos por atender | `replenishmentRequestsPending` | `type=replenishment&fromRequest=true&status=pending_dispatch` |
+| Central | Devoluciones por recibir | `returnsToReceive` | `type=central_return&status=in_transit` |
+| Central | Por revisar | `pendingReview` | `discrepancyStatus=pending_review` |
+
+Cada contador cuenta exactamente las filas que trae su query (mismo
+criterio en el backend).
+
+**2. Un desplegable "Tipo"** (4 opciones + Todos):
+
+| Opción | Query |
+|---|---|
+| Pedido de cliente | `type=branch_request&forCustomer=true` |
+| Pedido para la tienda | `type=branch_request&forCustomer=false` |
+| Reposición (incluye los avisos) | `type=replenishment` |
+| Devolución | `type=central_return` |
+
+No hay opción aparte para "Envíos de la central": desde el 27/11 todo lo
+que manda la central es una **reposición** (ver
+[17](17-changelog-2026-11.md)), y un aviso es una reposición en la etapa
+"Aviso enviado / por atender / rechazado".
+
+**3. "Más filtros"** (plegado): Estado (`status`), Dirección (`direction`,
+solo con sucursal), Desde/Hasta (`from`/`to`); el número (`search`) queda
+siempre visible. Con los chips casi no hacen falta.
+
+**Columna de estado = `stageLabel`**, no `status`: "En camino" no dice si
+hay que hacer algo; la etapa sí ("Por recibir", "Aviso por atender"), y ya
+viene calculada para quien mira. Los botones de cada fila salen de
+`allowedActions`.
+
+Boceto de las dos pantallas (tienda y central):
+https://claude.ai/artifact/Pw1L8YT4iMLEnekVFCEqH4
 
 **Lo mismo para cajeros y admin**; lo que cambia lo resuelve el backend:
 
@@ -505,8 +553,8 @@ Devolución pendiente (`pendingRefund=true`) · Por revisar
 |---|---|---|
 | Qué filas ve | solo las de su tienda (origen o destino); su `?branchId` se ignora | todas; con `?branchId` las de esa sucursal (la bodega incluida) |
 | Botones | los de `allowedActions` (calculados para su tienda) | los de `allowedActions` (calculados para la central) |
-| Filtros útiles | `direction` (Entrantes / Salientes), `awaitingPickup`, `pendingRefund` | selector de sucursal (`branchId`, o `sourceBranchId` + `destinationBranchId`), `replenishment=true`, `discrepancyStatus=pending_review` |
-| Botones "Crear" | Pedido a otra tienda, Reposición de la central, Devolución a la central | Envío de la central (manual o Excel) |
+| Filtros útiles | `direction` (Entrantes / Salientes), `awaitingPickup`, `pendingRefund` | selector de sucursal (`branchId`, o `sourceBranchId` + `destinationBranchId`), `fromRequest=true`, `discrepancyStatus=pending_review` |
+| Botones "Crear" | Pedido a otra tienda, Aviso de reposición a la central, Devolución a la central | Reposición (manual o Excel) |
 
 - `direction` solo filtra cuando hay una sucursal (la fija del cajero, o el
   `?branchId` del admin). Para "lo que llega a la tienda X" sin `branchId`,
@@ -518,19 +566,19 @@ Devolución pendiente (`pendingRefund=true`) · Por revisar
   darlo por perdido o revisar faltantes: despacharlo y recibirlo son cosas de
   las tiendas (y `allowedActions` ya viene así).
 - Ojo con las acciones que dependen del tipo (tabla 4.1): `receive` en una
-  devolución va a `returns/:id/receive`, y `attend` (reposición de la
-  central) es distinto de `dispatch` (pedido entre tiendas).
+  devolución va a `returns/:id/receive`, y `attend` (aviso de reposición) es
+  distinto de `dispatch` (pedido entre tiendas).
 
 **"Por recibir" en la tienda** (`direction=incoming&status=in_transit`, o
 las filas con `stage: "to_receive"`) junta en una sola lista los pedidos de
-otras sucursales, los envíos de la central y las **reposiciones de la
-central ya atendidas**; `pending-count.toReceive` las cuenta todas. Todas se
+otras sucursales y **todas las reposiciones de la central** (directas y por
+aviso ya atendido); `pending-count.toReceive` las cuenta todas. Todas se
 reciben con `POST /branch-transfers/receive/:id`. El selector de ubicación
-(`location`: Depósito / Piso) va en envíos/reposiciones de la central y en
+(`location`: Depósito / Piso) va en las reposiciones de la central y en
 pedidos para la tienda — **mandala siempre**, no dependas del valor por
 defecto —; un pedido para un cliente no la lleva (ver
 [11 §3](11-central-warehouse-and-branch-transfers.md)).
-Una reposición de la central **todavía sin atender** (`pending_dispatch`,
-"Esperando a la central") no está en camino, así que no aparece ahí: si se
+Un aviso de reposición **todavía sin atender** (`pending_dispatch`,
+"Aviso enviado") no está en camino, así que no aparece ahí: si se
 quiere mostrarla en la misma pantalla como "en espera", es una segunda
-consulta (`replenishment=true&status=pending_dispatch`).
+consulta (`fromRequest=true&status=pending_dispatch`).

@@ -13,7 +13,6 @@ import { usePendingCount } from '@/hooks/useBranchTransfers'
 import { useUserRole } from '@/hooks/useUserRole'
 import MyReplenishment from './MyReplenishment'
 import PendingReplenishmentsTable from './PendingReplenishmentsTable'
-import ReplenishmentHistoryTable from './ReplenishmentHistoryTable'
 
 // Una reposicion es un pedido de la tienda a la central: la tienda pide, la central
 // atiende o rechaza. Recibir lo que llego no vive aca sino en Inventario, que es el
@@ -24,7 +23,7 @@ const ReplenishmentsView = () => {
 
   // Central (sin branchId): cuantas tiendas esperan. Tienda: 1 si tiene la suya abierta
   const { data: pending } = usePendingCount()
-  const replenishmentsPending = pending?.replenishmentsPending || 0
+  const replenishmentRequestsPending = pending?.replenishmentRequestsPending || 0
 
   return (
     <TabContext value={tab}>
@@ -33,10 +32,10 @@ const ReplenishmentsView = () => {
           value='current'
           label={
             <Box className='flex items-center gap-2'>
-              <span>{isAdminLike ? 'Por atender' : 'Mi reposición'}</span>
-              {replenishmentsPending > 0 && (
+              <span>{isAdminLike ? 'Avisos por atender' : 'Mi aviso'}</span>
+              {replenishmentRequestsPending > 0 && (
                 <Chip
-                  label={isAdminLike ? replenishmentsPending : 'Pendiente'}
+                  label={isAdminLike ? replenishmentRequestsPending : 'Pendiente'}
                   size='small'
                   variant='tonal'
                   color='warning'
@@ -45,15 +44,10 @@ const ReplenishmentsView = () => {
             </Box>
           }
         />
-        <Tab value='history' label='Historial' />
       </TabList>
 
       <TabPanel value='current' sx={{ p: 0 }}>
         {isAdminLike ? <PendingReplenishmentsTable /> : <MyReplenishment />}
-      </TabPanel>
-
-      <TabPanel value='history' sx={{ p: 0 }}>
-        <ReplenishmentHistoryTable isCentral={isAdminLike} />
       </TabPanel>
     </TabContext>
   )

@@ -38,7 +38,7 @@ passwords, no deshabilita a nadie ni cambia de sucursal a un empleado**
   armar el carrito del POS).
 - **Ingresos de stock** (`addstock`, alta de variantes) → **ADMIN +
   SUPERVISOR**, y siempre a la **bodega principal**. El MANAGER ya no carga
-  stock: le llega por envíos desde la bodega.
+  stock: le llega por reposiciones desde la bodega.
 - **Bajas** (`subtractstock`) → **solo ADMIN + SUPERVISOR** (desde el 26/10 el MANAGER ya no; el CASHIER nunca).
   **Ajuste positivo** (sobrante de conteo en una tienda) → ADMIN + SUPERVISOR.
 - **Traspasos depósito ↔ piso** (`/stock-transfers`) → todos.
@@ -151,10 +151,10 @@ A = ADMIN, S = SUPERVISOR, M = MANAGER, C = CASHIER.
 |---|---|---|
 | `GET /central-warehouse` | A, S | `{ id, name }` de la bodega |
 | `PATCH /central-warehouse` | A, S | renombrar |
-| `POST /branch-transfers/central-dispatch` | A, S | envío bodega → tienda |
-| `POST /branch-transfers/replenishments` | M, C | pedir variantes a la bodega (reposición; agrega a la abierta de la tienda) |
-| `DELETE /branch-transfers/replenishments/:id/items/:itemId` | M, C | quitar una variante de la reposición pendiente de su tienda |
-| `POST /branch-transfers/replenishments/:id/dispatch` | A, S | atender (elegir cantidades) o rechazar (todo en 0) una reposición |
+| `POST /branch-transfers/replenishments` | A, S | reposición bodega → tienda (también `replenishments/import` y su plantilla) |
+| `POST /branch-transfers/replenishment-requests` | M, C | aviso de reposición: avisar a la bodega qué variantes faltan (agrega al aviso abierto de la tienda) |
+| `DELETE /branch-transfers/replenishment-requests/:id/items/:itemId` | M, C | quitar una variante del aviso pendiente de su tienda |
+| `POST /branch-transfers/replenishment-requests/:id/attend` | A, S | atender (elegir cantidades) o rechazar (todo en 0) un aviso de reposición |
 | `POST /branch-transfers/returns` | M, C | devolver stock de mi tienda a la bodega (depósito o piso, nace en camino — ver [16](16-central-returns.md)) |
 | `POST /branch-transfers/returns/:id/receive` | A, S | la central recibe una devolución (entra al depósito de la bodega) |
 | `POST /branch-transfers/requests` | M, C | pedido de mi tienda a otra: para un cliente (cobrado) o pedido para la tienda (sin cobro ni cliente) |
@@ -163,7 +163,7 @@ A = ADMIN, S = SUPERVISOR, M = MANAGER, C = CASHIER.
 | `POST /payments/generate-qr/request/:id` | M, C | QR del anticipo de un pedido de mi tienda |
 | `POST /branch-transfers/dispatch/:id` | M, C | la tienda origen despacha un pedido |
 | `POST /branch-transfers/receive/:id` | M, C | la tienda destino recibe (las devoluciones a la bodega, no: `returns/:id/receive`) |
-| `POST /branch-transfers/cancel/:id` | A, S, M, C | M/C: solo pedidos de su tienda antes del despacho, su reposición pendiente o su devolución en camino |
+| `POST /branch-transfers/cancel/:id` | A, S, M, C | M/C: solo pedidos de su tienda antes del despacho, su aviso de reposición pendiente o su devolución en camino |
 | `POST /branch-transfers/mark-lost/:id` | A, S | no llegó nada |
 | `POST /branch-transfers/review/:id` | A, S | resolver faltantes |
 | `POST /branch-transfers/pickup/:id` | M, C | marcar "no retirado" un pedido para un cliente (nota obligatoria; no hay retiro manual) |
@@ -174,7 +174,7 @@ A = ADMIN, S = SUPERVISOR, M = MANAGER, C = CASHIER.
 
 Detalle en [11-central-warehouse-and-branch-transfers.md](11-central-warehouse-and-branch-transfers.md),
 para el cobro [13-prepaid-branch-requests.md](13-prepaid-branch-requests.md) y,
-para reposiciones, [15-replenishments-and-transfer-stages.md](15-replenishments-and-transfer-stages.md).
+para avisos de reposición, [15-replenishments-and-transfer-stages.md](15-replenishments-and-transfer-stages.md).
 Cada traslado trae `allowedActions`: las acciones que **ese usuario** puede
 hacer ahora (ya filtradas por rol y sucursal).
 

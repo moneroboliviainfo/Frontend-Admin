@@ -96,7 +96,7 @@ const ReplenishmentHistoryTable = ({ isCentral }: { isCentral: boolean }) => {
   const { data, isLoading, isError } = useBranchTransfers({
     page,
     limit: pageSize,
-    replenishment: true,
+    fromRequest: true,
     ...(search
       ? transferSearchParams(search)
       : {
@@ -117,7 +117,7 @@ const ReplenishmentHistoryTable = ({ isCentral }: { isCentral: boolean }) => {
           subheader={
             isCentral
               ? 'Todas las reposiciones que pidieron las tiendas y cómo terminaron.'
-              : 'Sus reposiciones anteriores. Lo que la central mandó se recibe en Inventario → Envíos de la central.'
+              : 'Sus avisos anteriores. Lo que la central mandó se recibe en Inventario → Reposiciones de la central.'
           }
         />
 
@@ -290,7 +290,7 @@ const ReplenishmentHistoryTable = ({ isCentral }: { isCentral: boolean }) => {
                           )}
 
                           {yaSalio(transfer) && isBluetoothAvailable() && (
-                            <Tooltip title='Remito por impresora térmica'>
+                            <Tooltip title='Remito desde el celular (por Bluetooth)'>
                               <IconButton
                                 size='small'
                                 onClick={() => printDispatchNoteBluetooth(dispatchNoteOf(transfer))}
@@ -309,7 +309,7 @@ const ReplenishmentHistoryTable = ({ isCentral }: { isCentral: boolean }) => {
                           )}
 
                           {isCentral && hasPendingReview(transfer) && (
-                            <Tooltip title='Revisar los faltantes en Bodega Central → Envíos'>
+                            <Tooltip title='Revisar los faltantes en Bodega Central → Reposiciones'>
                               <IconButton size='small' color='warning' onClick={() => revisarEnEnvios(transfer)}>
                                 <i className='tabler-checkup-list' />
                               </IconButton>

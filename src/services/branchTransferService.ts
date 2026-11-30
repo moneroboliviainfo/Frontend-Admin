@@ -40,9 +40,11 @@ class BranchTransferServiceClass {
     return response.data
   }
 
-  // Envío de la bodega central a una sucursal (varias variantes en un solo envío)
+  // Reposición de la bodega central a una sucursal (varias variantes de una
+  // vez). Desde el 27/11/2026 esta ruta es esta: antes era `central-dispatch`
+  // y `/replenishments` era el aviso de la tienda
   async centralDispatch(data: CentralDispatchRequest): Promise<BranchTransfer> {
-    const response = await apiClient.post<BranchTransfer>('/api/branch-transfers/central-dispatch', data)
+    const response = await apiClient.post<BranchTransfer>('/api/branch-transfers/replenishments', data)
 
     return response.data
   }
@@ -127,17 +129,18 @@ class BranchTransferServiceClass {
     return response.data
   }
 
-  // La tienda pide variantes a la central. Si ya tiene una reposicion abierta, se suman ahi
+  // La tienda avisa a la central que le faltan variantes. Si ya tiene un aviso
+  // abierto, se suman ahi
   async requestReplenishment(data: ReplenishmentRequest): Promise<BranchTransfer> {
-    const response = await apiClient.post<BranchTransfer>('/api/branch-transfers/replenishments', data)
+    const response = await apiClient.post<BranchTransfer>('/api/branch-transfers/replenishment-requests', data)
 
     return response.data
   }
 
-  // itemId es el id de la linea, no el variantId. Quitar la ultima anula la reposicion
+  // itemId es el id de la linea, no el variantId. Quitar la ultima anula el aviso
   async removeReplenishmentItem(transferId: number, itemId: number): Promise<BranchTransfer> {
     const response = await apiClient.delete<BranchTransfer>(
-      `/api/branch-transfers/replenishments/${transferId}/items/${itemId}`
+      `/api/branch-transfers/replenishment-requests/${transferId}/items/${itemId}`
     )
 
     return response.data
@@ -146,7 +149,7 @@ class BranchTransferServiceClass {
   // La central atiende (algo > 0, sale de la bodega ahora) o rechaza (todo en 0, nota obligatoria)
   async attendReplenishment(transferId: number, data: AttendReplenishmentRequest): Promise<BranchTransfer> {
     const response = await apiClient.post<BranchTransfer>(
-      `/api/branch-transfers/replenishments/${transferId}/dispatch`,
+      `/api/branch-transfers/replenishment-requests/${transferId}/attend`,
       data
     )
 
@@ -165,10 +168,10 @@ class BranchTransferServiceClass {
     return response.data
   }
 
-  // --- Envio a una tienda por Excel: una tienda por archivo ---
+  // --- Reposicion a una tienda por Excel: una tienda por archivo ---
 
   async getDispatchImportTemplate(destinationBranchId: number): Promise<Blob> {
-    const response = await apiClient.get('/api/branch-transfers/central-dispatch/import/template', {
+    const response = await apiClient.get('/api/branch-transfers/replenishments/import/template', {
       responseType: 'blob',
       params: { destinationBranchId }
     })
@@ -188,7 +191,7 @@ class BranchTransferServiceClass {
     if (note?.trim()) form.append('note', note.trim())
 
     const response = await apiClient.post<ImportStockResponse>(
-      '/api/branch-transfers/central-dispatch/import',
+      '/api/branch-transfers/replenishments/import',
       form,
       {
         // Sin pisar el application/json del apiClient no se arma el boundary

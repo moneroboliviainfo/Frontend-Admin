@@ -12,7 +12,7 @@ export const useInventoryAlerts = () => {
   const { isManager, isCashier } = useUserRole()
 
   const toReceive = useTransferCount(
-    { direction: 'incoming', type: 'central_dispatch', status: 'in_transit' },
+    { direction: 'incoming', type: 'replenishment', status: 'in_transit' },
     isManager || isCashier
   )
 
@@ -20,5 +20,5 @@ export const useInventoryAlerts = () => {
 }
 
 export const toReceiveHint = (count: number) =>
-  `${count === 1 ? '1 envío de la central viene' : `${count} envíos de la central vienen`} en camino. ` +
-  'Recíbalos en Envíos de la central.'
+  `${count === 1 ? '1 reposición viene' : `${count} reposiciones vienen`} en camino desde la central. ` +
+  'Recíbalas en Reposiciones de la central.'

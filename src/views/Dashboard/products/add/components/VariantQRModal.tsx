@@ -282,7 +282,7 @@ const VariantQRModal = ({ open, onClose, variantId, sku, colorName, sizeName, pr
               setAnchorEl(e.currentTarget)
             }}
           >
-            {isPrinting ? 'Imprimiendo...' : 'Térmica'}
+            {isPrinting ? 'Imprimiendo...' : 'Desde el celular'}
           </Button>
         )}
 

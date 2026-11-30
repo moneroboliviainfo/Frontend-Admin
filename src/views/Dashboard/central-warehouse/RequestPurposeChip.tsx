@@ -1,7 +1,7 @@
 'use client'
 
 // Para qué es un pedido entre sucursales: "Para un cliente" (cobrado al
-// encargarlo, se aparta y lo retira él) o "Para la tienda" (sin cobro ni
+// encargarlo, se aparta y lo retira él) o "Para la sucursal" (sin cobro ni
 // cliente, entra al stock y se vende como cualquier prenda).
 //
 // Son dos cosas distintas con el mismo aspecto en una tabla: sin esto, el
@@ -24,14 +24,14 @@ const RequestPurposeChip = ({ transfer, size = 'small' }: Props) => {
   // Solo los pedidos entre sucursales tienen las dos clases
   if (transfer.type !== 'branch_request') return null
 
-  const paraLaTienda = isRestockRequest(transfer)
+  const paraLaSucursal = isRestockRequest(transfer)
 
   return (
     <Chip
-      label={paraLaTienda ? 'Para la tienda' : 'Para un cliente'}
+      label={paraLaSucursal ? 'Para la sucursal' : 'Para un cliente'}
       size={size}
       variant='tonal'
-      color={paraLaTienda ? 'secondary' : 'info'}
+      color={paraLaSucursal ? 'secondary' : 'info'}
     />
   )
 }

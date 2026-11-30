@@ -28,7 +28,7 @@ import CustomTextField from '@core/components/mui/TextField'
 import tableStyles from '@core/styles/table.module.css'
 import { useBranchTransfers, useCancelTransfer, useTransferCount } from '@/hooks/useBranchTransfers'
 import type { BranchTransfer } from '@/types/api/branchTransfer'
-import { itemLabel, labelRowsOf, transferUnits } from '@/views/Dashboard/central-warehouse/transfers'
+import { labelRowsOf, receptionReceiptOf, transferUnits } from '@/views/Dashboard/central-warehouse/transfers'
 import { prendas, variantes } from '@/views/Dashboard/central-warehouse/units'
 import RequestQrDialog from '@/views/Dashboard/sales/instore/components/RequestQrDialog'
 import ReceiveTransferModal from './ReceiveTransferModal'
@@ -41,7 +41,6 @@ import TransferSearchField, { transferSearchParams } from '@/components/filters/
 import PrintFormatButton from '@/components/PrintFormatButton'
 import { isBluetoothAvailable } from '@/utils/bluetoothPrinter'
 import { printReceptionReceipt, printReceptionReceiptBluetooth } from '@/utils/receptionReceipt'
-import type { ReceptionReceipt } from '@/utils/receptionReceipt'
 import { printReceptionReceiptA4 } from '@/utils/a4Documents'
 
 // El listado acepta un solo status por consulta: el filtro cambia la vista, no acumula
@@ -54,15 +53,15 @@ type Kind = 'central' | 'requests'
 const config: Record<
   Kind,
   {
-    type: 'central_dispatch' | 'branch_request'
+    type: 'replenishment' | 'branch_request'
     title: string
     subheader: string
     statuses: [IncomingStatus, string][]
   }
 > = {
   central: {
-    type: 'central_dispatch',
-    title: 'Envíos de la central',
+    type: 'replenishment',
+    title: 'Reposiciones de la central',
     subheader:
       'Lo que manda la bodega central, incluidas las reposiciones atendidas. Hasta que se reciba no figura en el stock.',
     statuses: [
@@ -122,7 +121,7 @@ const ReceptionsTable = ({ kind }: { kind: Kind }) => {
       ? transferSearchParams(search)
       : {
           status,
-          ...(kind === 'central' && soloReposiciones ? { replenishment: true } : {}),
+          ...(kind === 'central' && soloReposiciones ? { fromRequest: true } : {}),
           ...rangeParams(rango)
         })
   })
@@ -158,31 +157,6 @@ const ReceptionsTable = ({ kind }: { kind: Kind }) => {
   // central: un pedido entre sucursales va para un cliente y ya tiene la suya
   const puedeEtiquetar = kind === 'central' && (viewStatus === 'in_transit' || viewStatus === 'received')
 
-  // El comprobante de recepcion se arma al recibir, dentro del modal. Una vez
-  // recibido se puede volver a sacar desde el traslado: trae lo contado
-  // (`receivedQuantity`), quien recibio y su nota
-  const reciboDe = (transfer: BranchTransfer): ReceptionReceipt => ({
-    transferId: transfer.id,
-    origin: transfer.sourceBranch?.name || 'Bodega Central',
-    destination: transfer.destinationBranch?.name || 'esta sucursal',
-    location:
-      transfer.receivedLocation === 'sales_floor'
-        ? 'Tienda'
-        : transfer.receivedLocation === 'warehouse'
-          ? 'Bodega de la sucursal'
-          : '—',
-    note: transfer.receiveNote || undefined,
-    receivedBy: transfer.receivedBy?.name || '—',
-    dispatchedBy: transfer.dispatchedBy?.name,
-    lines: transfer.items
-      .filter(item => (item.dispatchedQuantity ?? 0) > 0)
-      .map(item => ({
-        label: itemLabel(item),
-        dispatched: item.dispatchedQuantity ?? 0,
-        received: item.receivedQuantity ?? 0
-      }))
-  })
-
   const emptyMessage = {
     in_transit: 'No hay mercadería en camino',
     received: 'Todavía no se recibió nada de la central',
@@ -216,7 +190,7 @@ const ReceptionsTable = ({ kind }: { kind: Kind }) => {
           />
 
           {kind === 'central' && (
-            <Tooltip title='Los que salieron porque esta sucursal los pidió' arrow>
+            <Tooltip title='Las que salieron porque esta sucursal avisó que le faltaba' arrow>
               <FormControlLabel
                 control={
                   <Switch
@@ -228,7 +202,7 @@ const ReceptionsTable = ({ kind }: { kind: Kind }) => {
                     }}
                   />
                 }
-                label='Solo reposiciones'
+                label='Solo por aviso'
               />
             </Tooltip>
           )}
@@ -304,7 +278,7 @@ const ReceptionsTable = ({ kind }: { kind: Kind }) => {
             <table className={tableStyles.table}>
               <thead>
                 <tr>
-                  <th>{kind === 'central' ? 'Envío' : 'Pedido'}</th>
+                  <th>{kind === 'central' ? 'Reposición' : 'Pedido'}</th>
                   <th>Viene de</th>
                   <th>{viewStatus === 'received' ? 'Lo recibió' : isRequested ? 'Lo pidió' : 'Lo envió'}</th>
                   <th>Acciones</th>
@@ -328,8 +302,8 @@ const ReceptionsTable = ({ kind }: { kind: Kind }) => {
                           <Typography variant='body2' className='font-medium'>
                             #{transfer.id}
                           </Typography>
-                          {transfer.replenishment && (
-                            <Chip label='Reposición' size='small' variant='outlined' color='secondary' />
+                          {transfer.fromRequest && (
+                            <Chip label='Por aviso' size='small' variant='outlined' color='secondary' />
                           )}
 
                           {/* Para un cliente o para el stock de la tienda: lo
@@ -394,15 +368,15 @@ const ReceptionsTable = ({ kind }: { kind: Kind }) => {
                               <PrintFormatButton
                                 mode='icon'
                                 tooltip='Reimprimir el comprobante de recepción (rollo u hoja)'
-                                onRoll={() => printReceptionReceipt(reciboDe(transfer))}
-                                onA4={() => printReceptionReceiptA4(reciboDe(transfer))}
+                                onRoll={() => printReceptionReceipt(receptionReceiptOf(transfer))}
+                                onA4={() => printReceptionReceiptA4(receptionReceiptOf(transfer))}
                               />
 
                               {isBluetoothAvailable() && (
-                                <Tooltip title='Comprobante por impresora térmica'>
+                                <Tooltip title='Comprobante desde el celular (por Bluetooth)'>
                                   <IconButton
                                     size='small'
-                                    onClick={() => printReceptionReceiptBluetooth(reciboDe(transfer))}
+                                    onClick={() => printReceptionReceiptBluetooth(receptionReceiptOf(transfer))}
                                   >
                                     <i className='tabler-bluetooth' />
                                   </IconButton>
