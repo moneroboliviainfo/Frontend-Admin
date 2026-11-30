@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState, useCallback } from 'react'
+import { useEffect, useMemo, useState, useCallback } from 'react'
 import type { SyntheticEvent } from 'react'
 
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs'
@@ -57,6 +57,7 @@ import {
   useDeleteAllSeasonalDiscounts
 } from '@/hooks/useDiscounts'
 import { useBranchContext } from '@/contexts/BranchContext'
+import SucursalesDelDescuento from './SucursalesDelDescuento'
 import ManageDiscountsDialog from './ManageDiscountsDialog'
 
 import CustomTextField from '@core/components/mui/TextField'
@@ -126,9 +127,13 @@ const DiscountsListTable = () => {
   const [deleteAllSeasonalDialogOpen, setDeleteAllSeasonalDialogOpen] = useState(false)
   const [productToRemoveDiscount, setProductToRemoveDiscount] = useState<number | null>(null)
 
-  // El descuento se crea para la sucursal del selector de la navbar: desde el
-  // 06/11/2026 un descuento vale por sucursal y canal, no para todo el sistema
-  const { selectedBranch, selectedBranchId } = useBranchContext()
+  // Un descuento vale por sucursal y canal desde el 06/11/2026. El formulario
+  // arranca con la del selector de la navbar, pero se pueden elegir varias
+  const { branches, selectedBranch, selectedBranchId } = useBranchContext()
+
+  // El back solo acepta sucursales tipo tienda: la bodega principal y las de
+  // solo facturacion no venden, asi que no pueden tener descuentos
+  const sucursalesElegibles = useMemo(() => branches.filter(branch => branch.type !== 'billing_only'), [branches])
 
   const [discountType, setDiscountType] = useState<'permanent' | 'temporary'>('permanent')
 
@@ -137,8 +142,13 @@ const DiscountsListTable = () => {
     value: 0,
     startDate: null as Dayjs | null,
     endDate: null as Dayjs | null,
-    appliesOnline: true,
-    appliesInStore: true
+
+    // Las dos listas que espera el back, una por canal. Arrancan con la
+    // sucursal del selector, que es el caso normal, pero se pueden elegir
+    // varias de una vez: antes había que crear el descuento y después ir a
+    // "Gestionar descuentos" a tildar las demás
+    inStoreBranchIds: [] as number[],
+    onlineBranchIds: [] as number[]
   })
 
   const [selectedProducts, setSelectedProducts] = useState<number[]>([])
@@ -248,54 +258,30 @@ const DiscountsListTable = () => {
       value: 0,
       startDate: null,
       endDate: null,
-      appliesOnline: true,
-      appliesInStore: true
+      inStoreBranchIds: selectedBranchId ? [selectedBranchId] : [],
+      onlineBranchIds: selectedBranchId ? [selectedBranchId] : []
     })
     setDiscountType('permanent')
     setApplyToAll(false)
     setAddDialogOpen(true)
-  }, [])
+  }, [selectedBranchId])
 
-  // Las dos listas que espera el back, armadas con la sucursal del selector y
-  // los canales tildados. Una lista vacia = en ninguna sucursal de ese canal;
-  // no se mandan appliesOnline/appliesInStore porque quedaron obsoletos y solo
-  // cuentan cuando falta la lista del mismo canal
-  const canalesDeLaSucursal = useCallback(() => {
-    const id = selectedBranchId as number
+  // Las dos listas van SIEMPRE, aunque esten vacias: una lista vacia es "en
+  // ninguna sucursal de ese canal", pero omitirla al crear significa "en
+  // todas". No se mandan appliesOnline/appliesInStore: quedaron obsoletos y
+  // solo cuentan cuando falta la lista de su canal
+  const canalesDeLaSucursal = useCallback(
+    () => ({
+      inStoreBranchIds: formData.inStoreBranchIds,
+      onlineBranchIds: formData.onlineBranchIds
+    }),
+    [formData.inStoreBranchIds, formData.onlineBranchIds]
+  )
 
-    return {
-      inStoreBranchIds: formData.appliesInStore ? [id] : [],
-      onlineBranchIds: formData.appliesOnline ? [id] : []
-    }
-  }, [selectedBranchId, formData.appliesInStore, formData.appliesOnline])
-
-  // Cambiar de sucursal con el formulario abierto lo deja a medias: lo escrito
-  // era para OTRA sucursal. Se limpia y se avisa, en vez de crear en silencio
-  // el descuento en la sucursal equivocada.
-  const sucursalDelFormulario = useRef<number | null>(null)
-
-  useEffect(() => {
-    if (!addDialogOpen) {
-      sucursalDelFormulario.current = selectedBranchId
-
-      return
-    }
-
-    if (sucursalDelFormulario.current === selectedBranchId) return
-
-    sucursalDelFormulario.current = selectedBranchId
-    setFormData({
-      description: '',
-      value: 0,
-      startDate: null,
-      endDate: null,
-      appliesOnline: true,
-      appliesInStore: true
-    })
-    setSelectedProducts([])
-    setApplyToAll(false)
-    showMessage('Cambiaste de sucursal: el formulario se vació para no crear el descuento donde no corresponde', 'warning')
-  }, [selectedBranchId, addDialogOpen, showMessage])
+  // Antes, cambiar de sucursal con el formulario abierto lo vaciaba entero:
+  // el descuento se creaba para la sucursal del selector, asi que lo escrito
+  // dejaba de valer. Ahora las sucursales se eligen a mano en el formulario,
+  // asi que el selector de la navbar no lo afecta y no hay nada que limpiar.
 
   const handleSubmitDiscount = useCallback(async () => {
     if (!applyToAll && selectedProducts.length === 0) {
@@ -599,16 +585,47 @@ const DiscountsListTable = () => {
             )
           }
 
-          const appliesOnline = discount.appliesOnline ?? true
-          const appliesInStore = discount.appliesInStore ?? true
+          // OJO: esta tabla lista PRODUCTOS, así que `discount` es el que
+          // viene embebido en el producto: trae `branches` ([{branchId,
+          // channel}]), no `inStoreBranches`/`onlineBranches`, que son del
+          // detalle de un descuento (GET /discounts)
+          const alcance: { branchId: number; channel: string }[] = discount.branches || []
+
+          const enMostrador = alcance.filter(b => b.channel === 'in_store')
+          const enWeb = alcance.filter(b => b.channel === 'online')
+
+          const nombres = (lista: { branchId: number }[]) =>
+            lista
+              .map(b => branches.find(branch => branch.id === b.branchId)?.name || `#${b.branchId}`)
+              .join(', ')
+
+          if (enMostrador.length === 0 && enWeb.length === 0) {
+            return (
+              <Typography variant='body2' color='text.secondary'>
+                En ninguna sucursal
+              </Typography>
+            )
+          }
 
           return (
             <Box sx={{ display: 'flex', gap: 0.5, alignItems: 'center', flexWrap: 'wrap' }}>
-              {appliesOnline && (
-                <Chip label='Online' size='small' color='primary' variant='outlined' />
+              {enMostrador.length > 0 && (
+                <Chip
+                  label={`Mostrador · ${enMostrador.length}`}
+                  size='small'
+                  color='secondary'
+                  variant='outlined'
+                  title={nombres(enMostrador)}
+                />
               )}
-              {appliesInStore && (
-                <Chip label='Tienda' size='small' color='secondary' variant='outlined' />
+              {enWeb.length > 0 && (
+                <Chip
+                  label={`Web · ${enWeb.length}`}
+                  size='small'
+                  color='primary'
+                  variant='outlined'
+                  title={nombres(enWeb)}
+                />
               )}
             </Box>
           )
@@ -639,7 +656,10 @@ const DiscountsListTable = () => {
       isProductSelected,
       handleSelectProduct,
       handleOpenDeleteDialog,
-      applyToAll
+      applyToAll,
+
+      // La columna "Aplicable en" traduce los ids de sucursal a nombres
+      branches
     ]
   )
 
@@ -920,23 +940,17 @@ const DiscountsListTable = () => {
                 fullWidth
               />
 
-              {/* Checkboxes para aplicar descuento en tienda y online */}
-              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <Checkbox
-                    checked={formData.appliesOnline}
-                    onChange={e => setFormData({ ...formData, appliesOnline: e.target.checked })}
-                  />
-                  <Typography>Aplicar descuento en tienda online</Typography>
-                </Box>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <Checkbox
-                    checked={formData.appliesInStore}
-                    onChange={e => setFormData({ ...formData, appliesInStore: e.target.checked })}
-                  />
-                  <Typography>Aplicar descuento en tienda física</Typography>
-                </Box>
-              </Box>
+              {/* Dónde vale el descuento. Son dos listas independientes: una
+                  sucursal puede tenerlo solo en el mostrador, solo en su web,
+                  en las dos o en ninguna */}
+              <SucursalesDelDescuento
+                branches={sucursalesElegibles}
+                inStore={formData.inStoreBranchIds}
+                online={formData.onlineBranchIds}
+                onChange={(inStoreBranchIds, onlineBranchIds) =>
+                  setFormData({ ...formData, inStoreBranchIds, onlineBranchIds })
+                }
+              />
 
               {discountType === 'temporary' && (
                 <>

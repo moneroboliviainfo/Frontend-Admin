@@ -548,7 +548,8 @@ const PointOfSale: React.FC = () => {
     const timer = setTimeout(async () => {
       try {
         const cartResponse = await addToCartMutation.mutateAsync({
-          items: cartItems.map(item => ({ variantId: item.variantId, quantity: item.quantity }))
+          items: cartItems.map(item => ({ variantId: item.variantId, quantity: item.quantity })),
+          branchId: userBranch?.id
         })
 
         if (cancelado) return
@@ -610,7 +611,11 @@ const PointOfSale: React.FC = () => {
         items: cartItems.map(item => ({
           variantId: item.variantId,
           quantity: item.quantity
-        }))
+        })),
+
+        // Sin esto el carrito puede mostrar un descuento de otra sucursal, que
+        // al cobrar no se aplica: el reprice si manda la sucursal
+        branchId: userBranch?.id
       }
 
       const cartResponse = await addToCartMutation.mutateAsync(payload)

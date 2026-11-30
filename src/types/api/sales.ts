@@ -6,6 +6,12 @@ export interface CartItem {
 export interface CartRequest {
   items: CartItem[]
   token?: string
+
+  // La sucursal donde se vende. Con ella, cada producto trae su `discount`
+  // solo si esta vigente en la tienda fisica de ESA sucursal; sin ella viene
+  // el descuento que aplique en cualquiera, y el carrito muestra un precio
+  // que despues el reprice no cobra (doc del back, 06/11/2026)
+  branchId?: number
 }
 
 export interface CartResponse {
