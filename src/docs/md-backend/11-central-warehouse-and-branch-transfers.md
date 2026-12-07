@@ -611,7 +611,7 @@ Errores al enlazar (`POST /orders/in-store` con `branchTransferId`):
 | `404 Pedido #N no encontrado en esta sucursal` | no existe, no es un pedido, o no llegó a esta tienda |
 | `409 El pedido #N es un pedido para la tienda (sin cobro): no se retira, sus prendas se venden como cualquier otra` | es un pedido para la tienda: vender sin `branchTransferId` |
 | `409 El pedido #N no está recibido en esta sucursal` | todavía no se recibió |
-| `409 El pedido #N ya se retiró con la venta #M` | ya está enlazado a una venta vigente |
+| `409 El pedido #N ya se retiró con la venta #M` | ya está enlazado a una venta vigente (`#M` = el número de la venta, también si se editó) |
 | `409 El pedido #N ya se marcó como no retirado` | se marcó "no retirado" (no se puede re-enlazar) |
 | `409 El plazo de retiro del pedido #N venció: el anticipo se perdió…` | pasó `pickupDeadline` (ver 13 §7) |
 | `400 La venta no incluye ninguna prenda del pedido #N` | el carrito no tiene ninguna de sus prendas |
@@ -669,7 +669,7 @@ directamente `stage`/`stageLabel`, ver
 |---|---|
 | `pickupStatus: null` y ahora < `pickupDeadline` | Esperando al cliente (apartado hasta `pickupDeadline`) |
 | `pickupStatus: null` y ahora ≥ `pickupDeadline` | No retirado (venció el plazo, perdió el anticipo) |
-| `pickupStatus: "picked_up"` | Retirado con la venta `#pickupOrderId` (ver la salvedad de 5.4) |
+| `pickupStatus: "picked_up"` | Retirado con la venta `#(pickupOrder.inherited_id ?? pickupOrderId)` (ver la salvedad de 5.4). Si la venta se editó, `pickupOrderId` es la réplica y su número es el de la original |
 | `pickupStatus: "not_picked_up"` | No retirado (marcado) |
 
 Un pedido para la tienda recibido se muestra simplemente como **Recibido**.

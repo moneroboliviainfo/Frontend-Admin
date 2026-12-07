@@ -59,12 +59,15 @@ const TableFilters = ({
         value={paymentTypeFilter}
         onChange={e => setPaymentTypeFilter(e.target.value)}
         className='max-sm:is-full sm:is-[200px]'
-        label='Método de Pago'
+        label='Pagadas con'
+        helperText='Incluye las que combinaron ese medio con otro'
       >
-        <MenuItem value='all'>Todos</MenuItem>
+        <MenuItem value='all'>Cualquier medio</MenuItem>
         <MenuItem value='cash'>Efectivo</MenuItem>
         <MenuItem value='card'>Tarjeta</MenuItem>
         <MenuItem value='qr'>QR</MenuItem>
+        <MenuItem value='giftCard'>Gift card</MenuItem>
+        <MenuItem value='mixed'>Varios medios a la vez</MenuItem>
       </CustomTextField>
 
       <CustomTextField

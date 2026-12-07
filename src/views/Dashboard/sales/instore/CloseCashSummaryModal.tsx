@@ -101,6 +101,15 @@ const CloseCashSummaryModal = ({ dailyCash, onClose }: Props) => {
             <Row label='Retiros' value={`- ${money(dailyCash.withdrawalsAmount)}`} />
           )}
 
+          {/* Las gift cards son plata que entró o salió del cajón sin ser una
+              venta: una vendida suma, una anulada se devuelve en efectivo */}
+          {dailyCash.giftCardSalesAmount != null && Number(dailyCash.giftCardSalesAmount) > 0 && (
+            <Row label='Gift cards vendidas' value={money(dailyCash.giftCardSalesAmount)} />
+          )}
+          {dailyCash.giftCardRefundsAmount != null && Number(dailyCash.giftCardRefundsAmount) > 0 && (
+            <Row label='Gift cards devueltas' value={`- ${money(dailyCash.giftCardRefundsAmount)}`} />
+          )}
+
           {hasBreakdown && (
             <>
               <Row label='Ventas del turno' value={money(dailyCash.salesAmount)} />

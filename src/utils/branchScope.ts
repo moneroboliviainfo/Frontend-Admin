@@ -45,6 +45,7 @@ const GENERALES = [
   '/receptions',
   '/branch-requests', // abre con "Todas"; al apagar el switch la tabla declara el selector
   '/transfers', // la tabla lo declara: el selector solo le sirve al admin
+  '/gift-cards', // idem: el cajero ve las de su sucursal sin elegir nada
   '/outfits',
   '/banners',
   '/sliders',

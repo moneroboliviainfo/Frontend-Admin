@@ -77,6 +77,10 @@ export interface DailyCash {
   expensesAmount?: string | null
   withdrawalsAmount?: string | null
 
+  // Lo guardado al cerrar (01/12/2026). null en las cajas cerradas antes
+  giftCardSalesAmount?: string | null
+  giftCardRefundsAmount?: string | null
+
   // El efectivo que tiene que haber EN EL CAJON:
   //   apertura + cashAmount - expensesAmount - withdrawalsAmount
   // Lo calcula el back: no sumarlo a mano o los gastos quedarian afuera y
@@ -134,6 +138,12 @@ export interface DailyCashSummary {
   // estos se restan aparte
   expenses: string
   withdrawals: string
+
+  // Gift cards vendidas y devueltas en esta caja, por su medio (01/12/2026).
+  // Una venta pagada CON gift card no suma en ningun medio: esa plata entro
+  // cuando se vendio la gift card
+  giftCardSales?: DailyCashAmountsByMethod
+  giftCardRefunds?: DailyCashAmountsByMethod
 
   // apertura + byMethod.cash - gastos - retiros: lo que tiene que estar en el
   // cajon. Es contra esto que se compara el conteo

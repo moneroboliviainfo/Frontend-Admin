@@ -56,7 +56,7 @@ export const filterMenuByRole = (
       'ADMINISTRACIÓN',
       'Usuarios',
       'Sucursales',
-      'Plazo de retiro',
+      'Configuraciones',
       'Bodega Central',
       'Stock de Sucursales',
       'CLIENTES',
@@ -81,6 +81,7 @@ export const filterMenuByRole = (
     const allowedMenus = [
       'VENTAS',
       'Ventas',
+      'Gift cards',
       'INVENTARIO',
       'Mi stock',
       'Avisos de reposición',
@@ -159,6 +160,7 @@ export const canAccessRoute = (role: Role | null, route: string, isBillingOnly =
     // A/S/M, pero sus propias cajas si puede verlas (GET /dailyCash/mine)
     const cashierAllowedRoutes = [
       '/sales',
+      '/gift-cards',
       '/cash/mine',
       '/receptions',
       '/replenishments',

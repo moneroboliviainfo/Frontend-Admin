@@ -1,0 +1,92 @@
+'use client'
+
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+
+import { giftCardService } from '@/services/giftCardService'
+import type { CreateGiftCardRequest, GiftCardListParams, VoidGiftCardRequest } from '@/types/api/giftCards'
+
+// Todo lo que cambia una gift card invalida la lista y el detalle: el saldo
+// y el estado los calcula el back, nunca el front
+const refrescar = (queryClient: ReturnType<typeof useQueryClient>) => {
+  queryClient.invalidateQueries({ queryKey: ['gift-cards'] })
+
+  // Vender y anular mueven plata de la caja de quien lo hace
+  queryClient.invalidateQueries({ queryKey: ['dailyCash'] })
+}
+
+export const useGiftCards = (params: GiftCardListParams = {}, enabled = true) => {
+  return useQuery({
+    queryKey: ['gift-cards', params],
+    queryFn: () => giftCardService.list(params),
+    staleTime: 30000,
+    enabled
+  })
+}
+
+// El detalle. Solo el por-id trae `redemptions` (donde se gasto) y el codigo
+// completo: la fila del listado no los tiene.
+//
+// `preguntando` lo deja recargando cada 3 s, con tope: sirve mientras espera
+// el pago de su QR (el banco le avisa al back, no al front) y mientras aparece
+// la factura de emision, que se emite en paralelo a la venta. Sin tope, una
+// factura que fallo dejaba la pantalla preguntando para siempre
+export const useGiftCard = (id: number | null, preguntando = false) => {
+  return useQuery({
+    queryKey: ['gift-cards', 'detalle', id],
+    queryFn: () => giftCardService.getOne(id!),
+    enabled: !!id,
+    refetchInterval: query => (preguntando && query.state.dataUpdateCount < 20 ? 3000 : false)
+  })
+}
+
+// Buscar por codigo. Es una mutacion y no una query porque el codigo lo
+// escribe el cajero y se consulta cuando el decide: en vivo seria una
+// peticion por letra
+export const useGiftCardLookup = () => {
+  return useMutation({
+    mutationFn: (code: string) => giftCardService.lookup(code)
+  })
+}
+
+export const useSellGiftCard = () => {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (data: CreateGiftCardRequest) => giftCardService.create(data),
+    onSuccess: () => refrescar(queryClient)
+  })
+}
+
+export const useGiftCardQr = () => {
+  return useMutation({
+    mutationFn: ({ id, gloss }: { id: number; gloss?: string }) => giftCardService.generateQr(id, gloss)
+  })
+}
+
+export const useCancelGiftCard = () => {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (id: number) => giftCardService.cancel(id),
+    onSuccess: () => refrescar(queryClient)
+  })
+}
+
+export const useVoidGiftCard = () => {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({ id, data }: { id: number; data: VoidGiftCardRequest }) => giftCardService.void(id, data),
+    onSuccess: () => refrescar(queryClient)
+  })
+}
+
+export const useFacturarGiftCard = () => {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({ id, contingencia }: { id: number; contingencia?: boolean }) =>
+      giftCardService.facturar(id, contingencia),
+    onSuccess: () => refrescar(queryClient)
+  })
+}

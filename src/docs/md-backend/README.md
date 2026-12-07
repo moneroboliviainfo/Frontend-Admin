@@ -26,7 +26,20 @@ shape exacto de request/response en Swagger.
 
 ## ¿Qué cambió últimamente?
 
-Lo último: [17-changelog-2026-11.md](17-changelog-2026-11.md):
+Lo último: [20-changelog-2026-12.md](20-changelog-2026-12.md) — **1 de
+diciembre**:
+- **Gift cards**: venta en tienda y web, uso en tienda como parte del pago,
+  anulación con devolución, factura de emisión. Ver
+  [18-gift-cards.md](18-gift-cards.md).
+- **Pagos mixtos**: la venta en tienda se crea sin forma de pago y se cobra
+  después con `PUT /orders/:id/payment` (efectivo + datáfono + QR + gift
+  card). ⚠️ `payment_type` puede venir `null` o `mixed`; usar
+  `paymentMethods`.
+- **Editar una venta cobra la diferencia**: sin `cancel-for-edit`, nunca vale
+  menos, `nextStep` después del `PATCH`, `cancel-edit` para deshacer. Ver
+  [19-payment-step-and-sale-edits.md](19-payment-step-and-sale-edits.md).
+
+Antes, [17-changelog-2026-11.md](17-changelog-2026-11.md):
 - **10 de noviembre — editar una venta conserva el precio cobrado**: la
   venta corregida mantiene el precio y descuento originales por producto;
   endpoint nuevo `POST /orders/:id/edit-reprice` para la vista previa
@@ -44,7 +57,7 @@ Lo último: [17-changelog-2026-11.md](17-changelog-2026-11.md):
   suya, sin caja no se vende, cierre automático a la medianoche con conteo
   obligatorio.
 
-Antes, [14-changelog-2026-10.md](14-changelog-2026-10.md): los cambios
+Y antes, [14-changelog-2026-10.md](14-changelog-2026-10.md): los cambios
 del 9 y 10 de octubre de 2026 (pedidos entre sucursales cobrados al pedir,
 cobro por QR, devoluciones, configuración de plazos, desglose del cierre de
 caja), qué se rompe y el checklist del front; después, la actualización
@@ -64,11 +77,11 @@ sucursales, facturas), están en [12-changelog-2026-09.md](12-changelog-2026-09.
 | [01-auth-and-sessions.md](01-auth-and-sessions.md) | Login de staff, login/registro de customer (Google, guest, subscribe), sesión única, roles a alto nivel |
 | [02-roles-and-permissions.md](02-roles-and-permissions.md) | Matriz completa de roles por endpoint, `@GetBranchId()`, cómo se resuelve la sucursal |
 | [03-storefront-catalog.md](03-storefront-catalog.md) | Catálogo público (`web-page/*`): productos, categorías, outfits, descuentos, sucursales, banners |
-| [04-cart-checkout-payments.md](04-cart-checkout-payments.md) | Carrito → reprice → crear orden (online/in-store), pagos QR y tarjeta |
-| [05-orders-lifecycle-and-pos.md](05-orders-lifecycle-and-pos.md) | Máquina de estados de la orden, flujo completo del POS, confirmar/cancelar/editar |
+| [04-cart-checkout-payments.md](04-cart-checkout-payments.md) | Carrito → reprice → crear orden (online/in-store), pagos QR y tarjeta (QR de gift cards) |
+| [05-orders-lifecycle-and-pos.md](05-orders-lifecycle-and-pos.md) | Máquina de estados de la orden, flujo completo del POS, paso de pago, confirmar/cancelar/editar |
 | [06-inventory-and-warehouse.md](06-inventory-and-warehouse.md) | Modelo de stock, bodega vs tienda, traspasos, kardex, dashboards |
-| [07-branches-daily-cash-billing.md](07-branches-daily-cash-billing.md) | Sucursales, caja diaria, datos de facturación, SIAT (nivel orden) |
-| [08-customer-account.md](08-customer-account.md) | Cuenta del cliente en el storefront: direcciones, mis órdenes |
+| [07-branches-daily-cash-billing.md](07-branches-daily-cash-billing.md) | Sucursales, caja diaria (con gift cards y pagos mixtos), datos de facturación, SIAT (nivel orden, método de pago combinado, `montoGiftCard`) |
+| [08-customer-account.md](08-customer-account.md) | Cuenta del cliente en el storefront: direcciones, mis órdenes, mis gift cards |
 | [09-admin-catalog-crud.md](09-admin-catalog-crud.md) | CRUD administrativo completo: categories, subcategories, sizes, colors, brands, places, outfits, products, discounts, banners, sliders, shipments, files, users, customers |
 | [10-siat-low-level.md](10-siat-low-level.md) | Integración SIAT de bajo nivel (catálogos, códigos CUIS/CUFD, operaciones, paquetes, cafc, facturación directa) — panel de soporte, no lo usa el flujo de venta normal |
 | [11-central-warehouse-and-branch-transfers.md](11-central-warehouse-and-branch-transfers.md) | **Empezá por su §0 (resumen en una página de todos los traslados).** Bodega principal, reposiciones de la bodega a las tiendas, pedidos entre sucursales (para un cliente / para la tienda; reserva, retiro, integración con el POS), faltantes y revisión |
@@ -78,6 +91,9 @@ sucursales, facturas), están en [12-changelog-2026-09.md](12-changelog-2026-09.
 | [15-replenishments-and-transfer-stages.md](15-replenishments-and-transfer-stages.md) | Avisos de reposición (la tienda avisa a la bodega, la central lo atiende con una reposición), marca `pendingReplenishmentRequest`, y `stage`/`stageLabel`/`allowedActions` de todos los traslados; vista única recomendada (§6) |
 | [16-central-returns.md](16-central-returns.md) | Devoluciones de una tienda a la bodega principal (`central_return`): crear (depósito o piso), recibir en la central, anular, kardex, `returnsToReceive` |
 | [17-changelog-2026-11.md](17-changelog-2026-11.md) | Qué cambió en noviembre de 2026 (3/11: caja por usuario, cierre automático, conteo obligatorio; 6/11: cierre por medio de pago, "Mis cajas", descuentos por sucursal; 8/11: gastos y retiros de caja; 10/11: fechas y programados de descuentos, editar una venta conserva el precio + `edit-reprice`; 19/11: ventas por despachar, Excel de cajas, buscador de traslados; 24/11: pedidos para un cliente / para la tienda, sin días de apartado), qué rompe y checklist del front |
+| [18-gift-cards.md](18-gift-cards.md) | Gift cards: configuración, venta en tienda (efectivo, datáfono, QR), descartar, buscar y listar, usarla para pagar, anular con devolución, factura de emisión, compra web (QR, tarjeta), "mis gift cards", caja |
+| [19-payment-step-and-sale-edits.md](19-payment-step-and-sale-edits.md) | Forma de pago en dos pasos (pagos mixtos: `PUT /orders/:id/payment`, `nextStep`, QR por la parte QR) y edición de ventas que cobra la diferencia (vista previa, réplica, deshacer, vuelta automática, web), listados/Excel/factura |
+| [20-changelog-2026-12.md](20-changelog-2026-12.md) | Qué cambió el 1/12/2026 (gift cards, pagos mixtos, edición que cobra la diferencia), qué rompe y checklist del front |
 
 Este índice cubre **todos** los controllers del backend — si un endpoint no
 aparece en ninguno de estos archivos, no existe (o es nuevo y este doc

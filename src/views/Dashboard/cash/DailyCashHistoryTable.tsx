@@ -378,6 +378,22 @@ const DailyCashHistoryTable = ({ scope = 'branch' }: Props) => {
                 </Box>
               )}
 
+              {/* Las gift cards mueven plata sin ser una venta: una vendida
+                  entra al cajón, una anulada se devuelve en efectivo. `null`
+                  en las cajas cerradas antes del 01/12/2026 */}
+              {Number(detail.giftCardSalesAmount ?? 0) > 0 && (
+                <Box className='flex items-center justify-between'>
+                  <Typography variant='body2'>Gift cards vendidas</Typography>
+                  <Typography variant='body2'>{money(detail.giftCardSalesAmount)}</Typography>
+                </Box>
+              )}
+              {Number(detail.giftCardRefundsAmount ?? 0) > 0 && (
+                <Box className='flex items-center justify-between'>
+                  <Typography variant='body2'>Gift cards devueltas</Typography>
+                  <Typography variant='body2'>- {money(detail.giftCardRefundsAmount)}</Typography>
+                </Box>
+              )}
+
               <Divider />
 
               <Box className='flex items-center justify-between'>

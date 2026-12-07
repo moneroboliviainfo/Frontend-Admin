@@ -39,6 +39,17 @@ interface ShoppingCartProps {
   // esas y el boton de confirmar: antes el cajero podia seguir subiendo la
   // cantidad sin enterarse de que la venta no iba a pasar.
   outOfStockVariantIds?: number[]
+
+  // Solo en edicion. Desde el 01/12/2026 una correccion no puede quedar mas
+  // barata que la venta original (el back la rechaza), y si queda mas cara se
+  // cobra la diferencia: las dos cosas hay que decirlas ANTES de guardar
+  minimoDeLaEdicion?: string | null
+  porDebajoDelMinimo?: boolean
+  diferenciaACobrar?: string | null
+  diferenciaBloqueada?: boolean
+
+  // Deshacer la edicion sin guardar nada
+  onCancelEdit?: () => void
 }
 
 const ShoppingCart: React.FC<ShoppingCartProps> = ({
@@ -54,7 +65,12 @@ const ShoppingCart: React.FC<ShoppingCartProps> = ({
   onProceedToPayment,
   isEditingOrder = false,
   editingOrderId = null,
-  outOfStockVariantIds = []
+  outOfStockVariantIds = [],
+  minimoDeLaEdicion = null,
+  porDebajoDelMinimo = false,
+  diferenciaACobrar = null,
+  diferenciaBloqueada = false,
+  onCancelEdit
 }) => {
   // Venia formateando en pesos colombianos y SIN decimales: un precio
   // conservado de 1.50 se mostraba como "$ 2", que es justo el precio de hoy.
@@ -89,7 +105,7 @@ const ShoppingCart: React.FC<ShoppingCartProps> = ({
             </Typography>
             {isEditingOrder && editingOrderId && (
               <Typography variant='caption' color='warning.main' fontWeight='medium'>
-                Orden #{editingOrderId}
+                Venta #{editingOrderId}
               </Typography>
             )}
             {orderData && !isEditingOrder && (
@@ -247,18 +263,49 @@ const ShoppingCart: React.FC<ShoppingCartProps> = ({
               </Typography>
             )}
           </Paper>
+          {/* Lo que cambia al editar: no puede quedar más barata, y si queda
+              más cara hay que cobrar la diferencia */}
+          {isEditingOrder && porDebajoDelMinimo && (
+            <Alert severity='warning' sx={{ mb: 1.5, py: 0.5 }}>
+              <Typography variant='caption'>
+                La venta corregida no puede quedar por debajo de {minimoDeLaEdicion ? `Bs ${minimoDeLaEdicion}` : 'lo ya cobrado'}: lo que el cliente pagó no se devuelve.
+              </Typography>
+            </Alert>
+          )}
+
+          {/* Venta de la web: todavia no hay forma de cobrarle la diferencia al
+              cliente, asi que avisamos antes en vez de dejar que falle al guardar */}
+          {isEditingOrder && !porDebajoDelMinimo && diferenciaBloqueada && (
+            <Alert severity='error' sx={{ mb: 1.5, py: 0.5 }}>
+              <Typography variant='caption'>
+                Esta venta es de la web y quedaría más cara: todavía no se le puede cobrar la diferencia al cliente.
+                Déjala por el mismo monto o menos.
+              </Typography>
+            </Alert>
+          )}
+
+          {isEditingOrder && !porDebajoDelMinimo && !diferenciaBloqueada && diferenciaACobrar && Number(diferenciaACobrar) > 0 && (
+            <Alert severity='info' sx={{ mb: 1.5, py: 0.5 }}>
+              <Typography variant='caption'>
+                Al guardar hay que cobrar <strong>Bs {diferenciaACobrar}</strong> de diferencia.
+              </Typography>
+            </Alert>
+          )}
+
           {currentStep === 'BUILDING_CART' ? (
             <Button
               variant='contained'
               fullWidth
               size='medium'
               onClick={onProceedToPayment}
-              disabled={cartItems.length === 0 || isLoading || outOfStockVariantIds.length > 0}
+              disabled={
+                cartItems.length === 0 || isLoading || outOfStockVariantIds.length > 0 || porDebajoDelMinimo || diferenciaBloqueada
+              }
               startIcon={isLoading ? <CircularProgress size={18} color='inherit' /> : <span>✓</span>}
               sx={{ py: 1 }}
               color={isEditingOrder ? 'warning' : 'primary'}
             >
-              {isLoading ? 'Procesando...' : isEditingOrder ? 'Confirmar Cambios' : 'Proceder al pago'}
+              {isLoading ? 'Procesando...' : isEditingOrder ? 'Guardar cambios' : 'Proceder al pago'}
             </Button>
           ) : (
             <Alert severity='info' sx={{ py: 0.5 }}>
@@ -269,6 +316,11 @@ const ShoppingCart: React.FC<ShoppingCartProps> = ({
                 {currentStep === 'PAYMENT' && (isEditingOrder ? 'Actualizando orden...' : 'Procesando pago...')}
               </Typography>
             </Alert>
+          )}
+          {isEditingOrder && onCancelEdit && currentStep === 'BUILDING_CART' && (
+            <Button fullWidth size='small' color='secondary' onClick={onCancelEdit} sx={{ mt: 1 }}>
+              Cancelar edición
+            </Button>
           )}
         </Box>
       )}

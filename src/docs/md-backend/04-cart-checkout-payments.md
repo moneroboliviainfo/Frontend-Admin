@@ -144,11 +144,16 @@ POST /orders/in-store
 Authorization: Bearer <token staff>
 {
   "items": "<jwt del carrito>",
-  "payment_type": "cash" | "card" | "qr",
+  "payment_type?": "cash" | "card" | "qr",
   "billing": { "ci": "12345678", "codigoTipoDocumentoIdentidad": 1, "name?": "...", "email?": "...", "phone?": "...", "complemento?": "..." },
   "branchTransferId?": 15
 }
 ```
+`payment_type` es **opcional** (desde los pagos mixtos): sin él la venta nace
+sin forma de pago (`payment_type: null`) y se elige con
+`PUT /orders/:id/payment` — efectivo, datáfono y QR combinables + gift card.
+Ver [19-payment-step-and-sale-edits.md](19-payment-step-and-sale-edits.md).
+La gift card ya **no** se manda acá (`400`).
 No lleva `branchId` en el body — se resuelve por `@GetBranchId()` (la
 sucursal del cajero/manager logueado). Ver
 [02-roles-and-permissions.md](02-roles-and-permissions.md).
@@ -161,12 +166,14 @@ Si el pedido se cobró al pedir, la orden guarda `advanceApplied`: se factura
 `totalPrice` y se cobra `totalPrice − advanceApplied`
 ([13](13-prepaid-branch-requests.md) §6).
 
-Queda en estado `PENDING`. Según `payment_type`:
-- **`cash` / `card`** (pago en el momento, confirmado a mano) → el
-  cajero/manager llama después `POST /orders/confirm/:id` para pasarla a
-  `SENT` y recién ahí se descuenta el stock real (no en la creación).
-- **`qr`** → se genera un QR (ver más abajo) y la confirmación llega por
-  webhook de BNB, sin que el POS tenga que llamar nada más.
+Queda en estado `PENDING`. Sin `payment_type`, primero el paso de pago
+(`PUT /orders/:id/payment`, que responde `nextStep`). Después:
+- **todo en el momento** (`cash` / `card` / gift card; `nextStep: "confirm"`)
+  → el cajero/manager llama `POST /orders/confirm/:id` para pasarla a `SENT`
+  y recién ahí se descuenta el stock real (no en la creación).
+- **con parte QR** (`qr`, o `nextStep: "qr"`) → se genera un QR por esa parte
+  (ver más abajo) y la confirmación llega por webhook de BNB, sin que el POS
+  tenga que llamar nada más.
 
 ### Venta online — requiere login customer (o guest)
 
@@ -244,16 +251,21 @@ aun así entra un pago sobre una orden vencida (lo cobró el banco justo al lím
 la anulación falló), la compra **no se confirma ni queda registrada**: se resuelve a
 mano.
 `generate-qr` también da `404` si la orden no está `PENDING`, le queda 1 minuto o
-menos, o no es QR. El callback de
+menos, o no tiene parte QR. **El QR va solo por la parte QR** de la venta
+(`qrPaid`): en una venta mixta, el resto lo cobra el cajero. Si la forma de pago
+cambia mientras se genera → `409 … genera otro`. El callback de
 BNB es público (BNB no firma el payload), pero el backend no le cree a
 ciegas: solo confirma el pago si el `QRId` es uno generado para esa orden
 (o pedido) con `generate-qr` y BNB lo informa como pagado al consultarlo.
 Un callback armado a mano no confirma nada. Nada que hacer en el front.
 
 - **Venta de retiro de un pedido cobrado**: el QR va **solo por el saldo**
-  (`totalPrice − advanceApplied`). Si el saldo es 0, la venta ni siquiera se
-  crea con `qr` (`400 La venta no tiene saldo por cobrar…: créala en efectivo`):
-  usá `cash` y `POST /orders/confirm/:id`.
+  (`totalPrice − advanceApplied`, y sin lo pagado con gift card). Si el saldo
+  es 0, la venta ni siquiera se crea con `qr` (`400 La venta no tiene saldo por
+  cobrar…: créala en efectivo`): usá `cash` y `POST /orders/confirm/:id`.
+- **Gift cards** (no son órdenes): `POST /payments/generate-qr/gift-card/:id`
+  (tienda) y `POST /payments/generate-qr/web-gift-card/:id` (web). Ver
+  [18-gift-cards.md](18-gift-cards.md).
 - **Anticipo de un pedido entre sucursales** (no es una orden): se usa
   `POST /payments/generate-qr/request/:id` (MANAGER/CASHIER) y el pago se
   detecta polleando `GET /branch-transfers/:id`. Ver
@@ -349,11 +361,14 @@ GET /branch-transfers?awaitingPickup=true&variantIds=...
                                                 si el cajero confirma → branchTransferId
                                                 en reprice y en la venta)
         ↓
-POST /orders/in-store                          (crear orden PENDING)
+POST /orders/in-store                          (crear orden PENDING, sin payment_type)
         ↓
-cash/card: POST /orders/confirm/:id             (confirma pago → SENT, descuenta stock;
+PUT /orders/:id/payment                        (forma de pago: efectivo / datáfono / QR
+                                                combinables + gift card → nextStep)
+        ↓
+confirm: POST /orders/confirm/:id               (confirma pago → SENT, descuenta stock;
                                                 la venta pasa a la caja de quien confirma)
-qr:        generate-qr, el cliente escanea, webhook confirma solo
+qr:      cobrar lo demás, generate-qr (por qrPaid), el cliente escanea, webhook confirma solo
         ↓
 POST /orders/:orderId/facturar (opcional/manual)
         ↓

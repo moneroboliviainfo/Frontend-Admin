@@ -150,9 +150,12 @@ const MovementsModal = ({ target, warehouseId, onClose }: Props) => {
                             {movement.counterpartBranch && ` · ${movement.counterpartBranch.name}`}
                           </Typography>
                         )}
+                        {/* El numero de la venta, no el id de la orden: una
+                            venta corregida tiene otra orden detras pero sigue
+                            siendo la misma venta para la gente */}
                         {movement.orderId && (
                           <Typography variant='caption' color='text.secondary' sx={{ display: 'block' }}>
-                            Venta #{movement.orderId}
+                            Venta #{movement.saleId ?? movement.orderId}
                           </Typography>
                         )}
                         {!movement.reason && !movement.branchTransferId && !movement.orderId && (

@@ -210,7 +210,12 @@ export interface StockMovement {
   location: StockLocation
   reason: string | null
   user: string | null
+
+  // `orderId` es la orden en la base; `saleId` es el NUMERO de la venta, que
+  // es lo que se muestra: si la venta se corrigio, la fila es de la replica
+  // (orderId 120) y su numero sigue siendo el de la original (saleId 100)
   orderId: number | null
+  saleId?: number | null
   stockTransferId: number | null
   branchTransferId: number | null
   counterpartBranch: { id: number; name: string } | null

@@ -30,9 +30,13 @@ const getFullMenuData = (): VerticalMenuDataType[] => [
     icon: 'tabler-building-store',
     href: '/branches/list'
   },
+
+  // Los plazos del negocio (retiro de un pedido, correccion de una venta) y
+  // las gift cards. Si se renombra, hay que renombrarlo tambien en
+  // menuPermissions: ahi el filtro va por el texto de la etiqueta
   {
-    label: 'Plazo de retiro',
-    icon: 'tabler-calendar-clock',
+    label: 'Configuraciones',
+    icon: 'tabler-settings',
     href: '/settings'
   },
 
@@ -71,6 +75,15 @@ const getFullMenuData = (): VerticalMenuDataType[] => [
       }
     ]
   },
+
+  /* Las gift cards se venden en el mostrador y se usan como parte del pago de
+     una venta: su lugar es Ventas, no Inventario (no son mercaderia) */
+  {
+    label: 'Gift cards',
+    icon: 'tabler-gift',
+    href: '/gift-cards'
+  },
+
   {
     label: 'SIAT',
     icon: 'tabler-file-invoice',

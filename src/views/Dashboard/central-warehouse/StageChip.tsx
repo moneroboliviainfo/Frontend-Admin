@@ -54,7 +54,13 @@ const hintOf = (transfer: BranchTransfer): string => {
     case 'delivered':
       return `Se entregó a ${destination}. Lo que pase con el cliente ya es de esa tienda.`
     case 'picked_up':
-      return `El cliente lo retiró${transfer.pickupOrderId ? ` con la venta #${transfer.pickupOrderId}` : ''}.`
+      // El numero de la venta, no el id de la orden: si la venta se corrigio,
+      // `pickupOrderId` apunta a la replica y el numero es el de la original
+      return `El cliente lo retiró${
+        transfer.pickupOrderId
+          ? ` con la venta #${transfer.pickupOrder?.inherited_id ?? transfer.pickupOrderId}`
+          : ''
+      }.`
     case 'not_picked_up':
       return 'Se marcó que el cliente no lo retiró. La prenda quedó libre para la venta.'
     case 'pickup_expired':

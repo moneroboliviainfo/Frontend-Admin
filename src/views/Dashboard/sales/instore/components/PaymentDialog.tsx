@@ -24,8 +24,16 @@ import {
 } from '@mui/material'
 import Grid from '@mui/material/Grid2'
 
-import type { Order, RepriceResponse, GenerateQRResponse, BillingInfo, TipoDocumentoIdentidad, KeptPrice } from '@/types/api/sales'
-import { useSearchBilling, useTiposDocumentoIdentidad, useVerificarNit } from '@/hooks/useSales'
+import type { Order, RepriceResponse, GenerateQRResponse, BillingInfo, KeptPrice } from '@/types/api/sales'
+import { useSearchBilling, useVerificarNit } from '@/hooks/useSales'
+import {
+  CODIGO_CI,
+  CODIGO_NIT,
+  TIPOS_DOCUMENTO_IDENTIDAD,
+  siglaDelDocumento
+} from '@/data/siat/tiposDocumentoIdentidad'
+import MixedPaymentPanel from './MixedPaymentPanel'
+import type { ParteDePago } from './MixedPaymentPanel'
 
 interface PaymentMethod {
   id: string
@@ -51,6 +59,19 @@ interface PaymentDialogProps {
   onCancelOrder: () => void
   isEditingOrder?: boolean
 
+  // Cobrando la diferencia de una edición: la venta nueva ya existe y su
+  // `totalPrice` es el total corregido, pero lo que hay que cobrar es solo la
+  // diferencia. Cuando viene, manda sobre cualquier otro cálculo
+  montoACobrar?: number | null
+
+  // Cobrar repartiendo entre varios medios y/o con gift card (doc 19). El
+  // flujo de un solo medio sigue igual: esto es una opción más
+  onCobroCombinado?: (partes: ParteDePago[], giftCard?: { code: string; amount: number }) => void
+
+  // Deshacer una corrección guardada sin cobrar. Solo se usa mientras se
+  // cobra la diferencia: ahí "cancelar" no es cancelar la venta
+  onCancelEdit?: () => void
+
   // Solo en edicion: que precio se conserva de la venta original, por producto.
   // Sale de `edit-reprice`
   keptPrices?: KeptPrice[]
@@ -75,6 +96,9 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
   onConfirmPayment,
   onCancelOrder,
   isEditingOrder = false,
+  montoACobrar = null,
+  onCobroCombinado,
+  onCancelEdit,
   keptPrices = [],
   editingOrderId = null,
   billing,
@@ -97,38 +121,18 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
     }
   }, [open])
 
-  // Obtener tipos de documento del SIAT
-  const { data: tiposDocumentoData, isLoading: isLoadingTiposDocumento } = useTiposDocumentoIdentidad()
-
   // Mutation para verificar NIT
   const verificarNitMutation = useVerificarNit()
 
-  // Extraer lista de tipos de documento
-  const tiposDocumento: TipoDocumentoIdentidad[] = useMemo(() => {
-    if (tiposDocumentoData?.parametrica?.[0]?.payload) {
-      return tiposDocumentoData.parametrica[0].payload
-    }
+  // La lista es fija (ver data/siat/tiposDocumentoIdentidad): antes se le
+  // pedia al SIAT en cada apertura del cobro
+  const tipoDocumentoNombre = siglaDelDocumento(billing.codigoTipoDocumentoIdentidad)
 
-    return []
-  }, [tiposDocumentoData])
+  // El CI y el NIT solo aceptan numeros; el NIT ademas se verifica en el SIN
+  const requiresOnlyNumbers =
+    billing.codigoTipoDocumentoIdentidad === CODIGO_CI || billing.codigoTipoDocumentoIdentidad === CODIGO_NIT
 
-  // Obtener nombre corto del tipo de documento seleccionado
-  const tipoDocumentoNombre = useMemo(() => {
-    const tipo = tiposDocumento.find(t => t.codigoClasificador === billing.codigoTipoDocumentoIdentidad)
-
-    if (tipo) {
-      // Extraer solo la sigla (antes del guión)
-      const match = tipo.descripcion.match(/^(\w+)/)
-
-      return match ? match[1] : 'documento'
-    }
-
-    return 'documento'
-  }, [tiposDocumento, billing.codigoTipoDocumentoIdentidad])
-
-  // Validar si el tipo seleccionado requiere solo números (CI=1, NIT=5)
-  const requiresOnlyNumbers = billing.codigoTipoDocumentoIdentidad === 1 || billing.codigoTipoDocumentoIdentidad === 5
-  const isNitSelected = billing.codigoTipoDocumentoIdentidad === 5
+  const isNitSelected = billing.codigoTipoDocumentoIdentidad === CODIGO_NIT
 
   // Validar formato del CI/NIT
   const isCiFormatValid = useMemo(() => {
@@ -252,10 +256,37 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
   // enfrente para pedírselos.
   const REQUIRE_BILLING = true
 
-  // Validación completa del billing
+  // Cobrando la diferencia de una corrección ya guardada. A diferencia de una
+  // venta nueva, acá la venta YA existe antes de elegir el medio de pago: la
+  // creó el guardado de la corrección
+  const cobrandoDiferencia = montoACobrar !== null
+
+  // Validación completa del billing.
+  //
+  // Cobrando una diferencia no se piden: la venta ya tiene los suyos y no se
+  // vuelven a mandar. Sin esta salida, el formulario vacío dejaba los medios
+  // de pago deshabilitados y no había forma de cobrar
   const isBillingValid =
+    cobrandoDiferencia ||
     !REQUIRE_BILLING ||
     (billing.ci.trim().length > 0 && isCiFormatValid && (isNitSelected ? nitValidationStatus === 'valid' : true))
+
+  // Repartir el cobro entre varios medios: se pide a propósito, para que el
+  // caso de siempre (un solo medio) siga siendo un clic
+  const [combinado, setCombinado] = useState(false)
+
+  // Lo que ya quedó registrado en la venta, por medio. Solo tiene más de una
+  // línea cuando se cobró combinado
+  const repartoDelCobro = useMemo(() => {
+    if (!orderData) return []
+
+    return [
+      { nombre: 'Efectivo', monto: Number(orderData.cashPaid ?? 0) },
+      { nombre: 'Tarjeta', monto: Number(orderData.cardPaid ?? 0) },
+      { nombre: 'QR', monto: Number(orderData.qrPaid ?? 0) },
+      { nombre: 'Gift card', monto: Number(orderData.giftCardApplied ?? 0) }
+    ].filter(parte => parte.monto > 0)
+  }, [orderData])
 
   // Anticipo ya pagado al encargar el pedido (0 en una venta normal)
   const advanceApplied = parseFloat(repriceData?.advanceApplied || '0') || 0
@@ -266,6 +297,9 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
   const metodosDisponibles = sinSaldo ? paymentMethods.filter(method => method.id === 'cash') : paymentMethods
 
   const totalToPay = useMemo(() => {
+    // La diferencia de una edición: lo ya pagado no se vuelve a cobrar
+    if (montoACobrar !== null) return montoACobrar
+
     // amountDue = total - anticipo. Cobrar el total le cobraria dos veces el anticipo.
     if (repriceData?.amountDue) {
       return parseFloat(repriceData.amountDue)
@@ -280,7 +314,7 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
     }
 
     return 0
-  }, [orderData, repriceData])
+  }, [orderData, repriceData, montoACobrar])
 
   const cashChange = useMemo(() => {
     const received = parseFloat(cashReceived)
@@ -321,9 +355,9 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
       <DialogTitle>
         <Typography variant='h5' fontWeight='bold'>
           {isEditingOrder
-            ? `Confirmar Edición - Orden #${orderData?.inherited_id || editingOrderId}`
+            ? `Confirmar Edición - Venta #${orderData?.inherited_id ?? editingOrderId}`
             : orderData
-              ? `Método de Pago - Orden #${orderData.inherited_id || orderData.id}`
+              ? `Método de Pago - Venta #${orderData.inherited_id ?? orderData.id}`
               : 'Seleccione Método de Pago'}
           {timeRemaining > 0 && orderData && !isEditingOrder && (
             <Paper sx={{ p: 2, mb: 3, bgcolor: 'warning.lighter', border: 1, borderColor: 'warning.main' }}>
@@ -355,13 +389,24 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
           sx={{ p: 3, mb: 3, textAlign: 'center', bgcolor: isEditingOrder ? 'warning.lighter' : 'primary.lighter' }}
         >
           <Typography variant='h4' color={isEditingOrder ? 'warning' : 'primary'} fontWeight='bold'>
-            {isEditingOrder ? 'Nuevo Total: ' : 'Total a pagar: '}
-            {orderData && !advanceApplied
-              ? formatCurrency(orderData.totalPrice)
-              : repriceData || orderData
-                ? `Bs ${totalToPay.toFixed(2)}`
-                : 'Bs 0.00'}
+            {montoACobrar !== null
+              ? `Diferencia a cobrar: Bs ${totalToPay.toFixed(2)}`
+              : `${isEditingOrder ? 'Nuevo Total: ' : 'Total a pagar: '}${
+                  orderData && !advanceApplied
+                    ? formatCurrency(orderData.totalPrice)
+                    : repriceData || orderData
+                      ? `Bs ${totalToPay.toFixed(2)}`
+                      : 'Bs 0.00'
+                }`}
           </Typography>
+
+          {/* De dónde sale ese número: el cliente no paga de nuevo lo que ya
+              pagó, y esta venta reemplaza a la anterior */}
+          {montoACobrar !== null && orderData && (
+            <Typography variant='caption' color='text.secondary'>
+              La venta corregida es de {formatCurrency(orderData.totalPrice)}; el resto ya estaba pagado.
+            </Typography>
+          )}
 
           {/* Editar es corregir un registro, no volver a vender: lo ya cobrado
               mantiene su precio aunque hoy sea otro. Sin decirlo, el cajero ve
@@ -413,17 +458,12 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
                 value={billing.codigoTipoDocumentoIdentidad}
                 label='Tipo de Documento *'
                 onChange={e => handleTipoDocumentoChange(e.target.value as number)}
-                disabled={isLoadingTiposDocumento}
               >
-                {isLoadingTiposDocumento ? (
-                  <MenuItem value={1}>Cargando...</MenuItem>
-                ) : (
-                  tiposDocumento.map(tipo => (
-                    <MenuItem key={tipo.codigoClasificador} value={tipo.codigoClasificador}>
-                      {tipo.descripcion}
-                    </MenuItem>
-                  ))
-                )}
+                {TIPOS_DOCUMENTO_IDENTIDAD.map(tipo => (
+                  <MenuItem key={tipo.codigoClasificador} value={tipo.codigoClasificador}>
+                    {tipo.descripcion}
+                  </MenuItem>
+                ))}
               </Select>
             </FormControl>
 
@@ -603,10 +643,13 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
           </Paper>
         )}
 
-        {!orderData && !isEditingOrder && (
+        {/* Los medios se eligen mientras no haya venta creada (el flujo normal)
+            o cuando hay una diferencia por cobrar y todavía no se eligió con
+            qué: ahí la venta existe desde antes */}
+        {((!orderData && !isEditingOrder) || (cobrandoDiferencia && !selectedPayment)) && (
           <>
             <Typography variant='subtitle2' fontWeight='bold' sx={{ mb: 2 }}>
-              Seleccione Método de Pago
+              {cobrandoDiferencia ? 'Cómo cobra la diferencia' : 'Seleccione Método de Pago'}
             </Typography>
 
             {sinSaldo && (
@@ -614,6 +657,22 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
                 El anticipo cubre toda la venta: no hay nada que cobrar. Confirme en efectivo.
               </Alert>
             )}
+            {/* El reparto entre medios es una opción más: elegir uno solo
+                sigue siendo un clic, como siempre */}
+            {combinado ? (
+              <Box>
+                <Button size='small' sx={{ mb: 2 }} onClick={() => setCombinado(false)} disabled={isLoading}>
+                  ← Volver a un solo medio
+                </Button>
+
+                <MixedPaymentPanel
+                  porCobrar={totalToPay}
+                  isLoading={isLoading}
+                  onCobrar={(partes, giftCard) => onCobroCombinado?.(partes, giftCard)}
+                />
+              </Box>
+            ) : (
+              <>
             <Grid container spacing={2}>
               {metodosDisponibles.map(method => (
                 <Grid size={{ xs: 6 }} key={method.id}>
@@ -642,7 +701,23 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
                 </Grid>
               ))}
             </Grid>
-            {!isBillingValid && (
+
+            {onCobroCombinado && !sinSaldo && (
+              <Button
+                fullWidth
+                variant='outlined'
+                sx={{ mt: 2 }}
+                disabled={!isBillingValid || isLoading}
+                startIcon={<i className='tabler-arrows-split' />}
+                onClick={() => setCombinado(true)}
+              >
+                Pagar con varios medios o gift card
+              </Button>
+            )}
+              </>
+            )}
+
+            {!isBillingValid && !cobrandoDiferencia && (
               <Typography variant='caption' color='error' sx={{ mt: 2, display: 'block', textAlign: 'center' }}>
                 {!billing.ci.trim()
                   ? 'Ingrese el número de documento para seleccionar método de pago'
@@ -659,14 +734,30 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
         {orderData && selectedPayment && (
           <Paper sx={{ p: 3, mb: 2, bgcolor: 'action.hover' }}>
             <Typography variant='caption' color='text.secondary' display='block' gutterBottom>
-              Método de pago seleccionado:
+              {repartoDelCobro.length > 1 ? 'Se cobra así:' : 'Método de pago seleccionado:'}
             </Typography>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-              <Box sx={{ fontSize: '2rem' }}>{paymentMethods.find(m => m.id === selectedPayment)?.icon}</Box>
-              <Typography variant='h6' fontWeight='bold'>
-                {paymentMethods.find(m => m.id === selectedPayment)?.name}
-              </Typography>
-            </Box>
+
+            {/* Con varios medios no alcanza un ícono: el cajero necesita ver
+                cuánto va en cada uno para cobrarlo bien */}
+            {repartoDelCobro.length > 1 ? (
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+                {repartoDelCobro.map(parte => (
+                  <Box key={parte.nombre} className='flex items-center justify-between'>
+                    <Typography variant='body2'>{parte.nombre}</Typography>
+                    <Typography variant='body2' fontWeight='bold'>
+                      Bs {parte.monto.toFixed(2)}
+                    </Typography>
+                  </Box>
+                ))}
+              </Box>
+            ) : (
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                <Box sx={{ fontSize: '2rem' }}>{paymentMethods.find(m => m.id === selectedPayment)?.icon}</Box>
+                <Typography variant='h6' fontWeight='bold'>
+                  {paymentMethods.find(m => m.id === selectedPayment)?.name}
+                </Typography>
+              </Box>
+            )}
           </Paper>
         )}
 
@@ -797,23 +888,32 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
           </Button>
         ) : (
           <>
-            {/* Botón Cancelar Orden */}
-            <Button
-              onClick={onCancelOrder}
-              color='error'
-              variant='outlined'
-              disabled={isLoading || (currentStep === 'PAYMENT' && selectedPayment !== 'qr')}
-              fullWidth
-            >
-              Cancelar Orden
-            </Button>
+            {/* Cobrando una diferencia, "cancelar" no cancela la venta: deshace
+                la corrección y la venta vuelve a quedar como estaba */}
+            {cobrandoDiferencia && onCancelEdit ? (
+              <Button onClick={onCancelEdit} color='error' variant='outlined' disabled={isLoading} fullWidth>
+                Deshacer la corrección
+              </Button>
+            ) : (
+              <Button
+                onClick={onCancelOrder}
+                color='error'
+                variant='outlined'
+                disabled={isLoading || (currentStep === 'PAYMENT' && selectedPayment !== 'qr')}
+                fullWidth
+              >
+                Cancelar Orden
+              </Button>
+            )}
 
-            {/* Botón Confirmar Pago - Solo para efectivo y tarjeta */}
-            {selectedPayment !== 'qr' && (
+            {/* Confirmar: solo con un medio ya elegido que no sea QR (el QR lo
+                confirma el banco). El cronómetro solo frena cuando existe: en
+                una diferencia puede no haber ninguno que mirar */}
+            {!!selectedPayment && selectedPayment !== 'qr' && (
               <Button
                 variant='contained'
                 onClick={onConfirmPayment}
-                disabled={!orderData || isLoading || (!!orderData && timeRemaining === 0)}
+                disabled={isLoading || (!cobrandoDiferencia && timeRemaining === 0)}
                 startIcon={isLoading ? <CircularProgress size={20} color='inherit' /> : <span>💳</span>}
                 fullWidth
               >

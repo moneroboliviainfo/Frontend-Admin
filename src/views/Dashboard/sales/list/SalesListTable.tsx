@@ -17,6 +17,7 @@ import Box from '@mui/material/Box'
 
 import { useOrders } from '@/hooks/useSales'
 import { useUserRole } from '@/hooks/useUserRole'
+import { medioDePago, numeroDeVenta } from './components/orderFormatters'
 import { esperaDesde, useOrdersAlerts } from '@/hooks/useOrdersAlerts'
 import { useBranchContext } from '@/contexts/BranchContext'
 import { cartService } from '@/services/salesService'
@@ -87,17 +88,6 @@ const getRowBackgroundColor = (estado: string, edited?: boolean): string => {
   }
 }
 
-const getPaymentLabel = (paymentType: string): string => {
-  const labels: Record<string, string> = {
-    cash: 'Efectivo',
-    card: 'Tarjeta',
-    qr: 'QR',
-    card_online: 'Tarjeta Online'
-  }
-
-  return labels[paymentType] || paymentType
-}
-
 const getTipoLabel = (tipo: string): string => {
   return tipo === 'in_store' ? 'En Tienda' : 'En Línea'
 }
@@ -154,7 +144,7 @@ const OrdersListTable = () => {
     type: typeFilter === 'all' ? undefined : (typeFilter as 'in_store' | 'online'),
     startDate: startDate || undefined,
     endDate: endDate || undefined,
-    paymentType: paymentTypeFilter === 'all' ? undefined : (paymentTypeFilter as 'cash' | 'card' | 'qr'),
+    paymentType: paymentTypeFilter === 'all' ? undefined : (paymentTypeFilter as 'cash' | 'card' | 'qr' | 'giftCard' | 'mixed'),
 
     // 'paid' en una venta en linea es cobrada y sin enviar
     ...(soloPorDespachar ? { type: 'online' as const, status: 'paid' as const } : {}),
@@ -209,7 +199,7 @@ const OrdersListTable = () => {
         type: typeFilter === 'all' ? undefined : (typeFilter as 'in_store' | 'online'),
         startDate: startDate || undefined,
         endDate: endDate || undefined,
-        paymentType: paymentTypeFilter === 'all' ? undefined : (paymentTypeFilter as 'cash' | 'card' | 'qr'),
+        paymentType: paymentTypeFilter === 'all' ? undefined : (paymentTypeFilter as 'cash' | 'card' | 'qr' | 'giftCard' | 'mixed'),
         branchId
       })
 
@@ -447,8 +437,21 @@ const OrdersListTable = () => {
                   >
                     <td className='p-4'>
                       <Typography variant='body2' className='font-medium'>
-                        #{order.inherited_id || order.id}
+                        #{numeroDeVenta(order)}
                       </Typography>
+
+                      {/* Una corrección guardada sin cobrar no es otra venta:
+                          va acá, en la venta que corrige. Si nadie la cobra se
+                          deshace sola y la venta queda como estaba */}
+                      {order.pendingEdit && (
+                        <Chip
+                          label={`Corrección sin cobrar · Bs ${Number(order.pendingEdit.amountDue).toFixed(2)}`}
+                          variant='tonal'
+                          color='warning'
+                          size='small'
+                          sx={{ mt: 1 }}
+                        />
+                      )}
                     </td>
                     <td className='p-4'>
                       <Chip
@@ -474,7 +477,7 @@ const OrdersListTable = () => {
                     </td>
                     <td className='p-4'>
                       <Typography variant='body2'>
-                        {order.payment_type ? getPaymentLabel(order.payment_type) : '-'}
+                        {medioDePago(order)}
                       </Typography>
                     </td>
                     <td className='p-4'>
@@ -511,6 +514,14 @@ const OrdersListTable = () => {
                       ) : (
                         <Typography variant='body2' color='text.secondary'>
                           -
+                        </Typography>
+                      )}
+
+                      {/* La factura sigue valiendo, pero es de antes de la
+                          corrección: solo se cambia si el cliente la pide */}
+                      {order.facturaDesactualizada && (
+                        <Typography variant='caption' color='warning.main' sx={{ display: 'block', mt: 0.5 }}>
+                          De antes de la corrección
                         </Typography>
                       )}
                     </td>

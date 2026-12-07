@@ -108,7 +108,13 @@ export interface BranchTransfer {
   customerPhone: string | null
   customerCi: string | null
   pickupStatus: PickupStatus
+
+  // La orden con la que el cliente retiro. `pickupOrderId` es el id en la
+  // base; para MOSTRAR va el numero de la venta:
+  // `pickupOrder.inherited_id ?? pickupOrderId` (si la venta se corrigio,
+  // `pickupOrderId` es la replica)
   pickupOrderId: number | null
+  pickupOrder?: { id: number; status: string; expiresAt: string | null; inherited_id?: number | null } | null
   pickupNote: string | null
 
   // Fechas fijadas al recibir: no recalcularlas desde receivedAt

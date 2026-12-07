@@ -24,7 +24,9 @@ import { useQueryClient } from '@tanstack/react-query'
 import {
   useAddToCart,
   useRepriceCart,
+  useCancelEdit,
   useEditRepriceCart,
+  useSetOrderPayment,
   useCreateOrder,
   useConfirmOrder,
   useCancelOrder,
@@ -46,6 +48,7 @@ import { tieneDesglosePorMedio } from '@/utils/cashClosingReceipt'
 import { useAwaitingPickupFor } from '@/hooks/useBranchTransfers'
 import { isRestockRequest } from '@/views/Dashboard/central-warehouse/transfers'
 import type { PickupOrder } from './components/ProductCatalog'
+import type { ParteDePago } from './components/MixedPaymentPanel'
 import { useUserRole } from '@/hooks/useUserRole'
 import CloseCashSummaryModal from './CloseCashSummaryModal'
 import CashExpensesPanel from './CashExpensesPanel'
@@ -53,6 +56,7 @@ import { useVariants } from '@/hooks/useVariants'
 import type {
   CartItem,
   RepriceResponse,
+  EditRepriceResponse,
   KeptPrice,
   Order,
   GenerateQRResponse,
@@ -178,10 +182,26 @@ const PointOfSale: React.FC = () => {
   const addToCartMutation = useAddToCart()
   const repriceMutation = useRepriceCart()
   const editRepriceMutation = useEditRepriceCart()
+  const setOrderPaymentMutation = useSetOrderPayment()
+  const cancelEditMutation = useCancelEdit()
 
   // Lo que se conserva del precio original, por producto: alimenta el aviso
   // "precio original Bs X (quedan N u.)" de la pantalla de edicion
   const [keptPrices, setKeptPrices] = useState<KeptPrice[]>([])
+
+  // Lo que la vista previa dice de la edición: cuánto hay que cobrar y si la
+  // corrección quedó por debajo de lo ya pagado (el guardado la rechazaría)
+  const [editInfo, setEditInfo] = useState<EditRepriceResponse | null>(null)
+
+  // Después de guardar, cuando la corrección quedó más cara: la réplica está
+  // pendiente y hay que cobrarle SOLO la diferencia. Mientras dura, el diálogo
+  // de pago trabaja como en una venta común (la edición ya se guardó)
+  const [cobrandoDiferencia, setCobrandoDiferencia] = useState(false)
+  const [aCobrar, setACobrar] = useState<string | null>(null)
+
+  // Entrando desde el listado de ventas a cobrar una corrección que quedó
+  // guardada sin cobrar: acá no se edita nada, solo se cobra la diferencia
+  const [cobrandoEdicionId, setCobrandoEdicionId] = useState<number | null>(null)
 
   // Lo que la recotizacion en vivo rechazo por stock: bloquea el "+" de esas
   // prendas y el boton de confirmar
@@ -194,6 +214,7 @@ const PointOfSale: React.FC = () => {
 
   const { data: paymentVerification } = useVerifyPayment(orderData?.id ? String(orderData.id) : '', isVerifyingPayment)
   const { data: editingOrderData, isLoading: isLoadingEditingOrder } = useGetOrder(editingOrderId, !!editingOrderId)
+  const { data: edicionPendiente } = useGetOrder(cobrandoEdicionId, !!cobrandoEdicionId)
   const { data: variantsData, isLoading: isLoadingVariants } = useVariants(variantsPage, variantsLimit, debouncedSearch)
 
   // El modal de apertura espera a saber si hay conteo pendiente: con uno, lo
@@ -215,7 +236,36 @@ const PointOfSale: React.FC = () => {
         setIsEditingOrder(true)
       }
     }
+
+    // `cobrarEdicion` trae el id de la RÉPLICA (el `pendingEdit.id` del
+    // listado), no el número de la venta: es la orden que se cobra
+    const cobrarEdicionParam = searchParams.get('cobrarEdicion')
+
+    if (cobrarEdicionParam) {
+      const replicaId = parseInt(cobrarEdicionParam, 10)
+
+      if (!isNaN(replicaId)) setCobrandoEdicionId(replicaId)
+    }
   }, [searchParams])
+
+  // Con la réplica en mano se entra directo al cobro, igual que si se acabara
+  // de guardar la corrección. La diferencia la manda el back en `amountDue`:
+  // calcularla acá se olvidaba del anticipo de un pedido
+  useEffect(() => {
+    if (!edicionPendiente || cobrandoDiferencia) return
+
+    setOrderData(edicionPendiente)
+    setACobrar(edicionPendiente.amountDue ?? edicionPendiente.totalPrice)
+
+    // `expiresAt` es hasta cuando se puede cobrar: pasado eso la correccion se
+    // deshace sola, asi que el cajero tiene que verlo correr
+    if (edicionPendiente.expiresAt) setOrderExpiresAt(new Date(edicionPendiente.expiresAt))
+    setCobrandoDiferencia(true)
+    setSelectedPayment('')
+    setCurrentStep('ORDER_CREATED')
+    setActiveStepIndex(2)
+    setShowPaymentDialog(true)
+  }, [edicionPendiente, cobrandoDiferencia])
 
   useEffect(() => {
     if (editingOrderData && isEditingOrder && editingOrderData.items) {
@@ -512,6 +562,8 @@ const PointOfSale: React.FC = () => {
     setOrderExpiresAt(null)
     setQrData(null)
     setIsVerifyingPayment(false)
+    setCobrandoDiferencia(false)
+    setACobrar(null)
     setBilling({
       ci: '',
       name: '',
@@ -563,6 +615,7 @@ const PointOfSale: React.FC = () => {
 
         setCartToken(cartResponse.token)
         setRepriceData(editResponse)
+        setEditInfo(editResponse)
         setKeptPrices(editResponse.keptPrices || [])
         setSinStock([])
 
@@ -636,6 +689,7 @@ const PointOfSale: React.FC = () => {
         prefillBillingFromTransfer()
 
         setRepriceData(editResponse)
+        setEditInfo(editResponse)
         setKeptPrices(editResponse.keptPrices || [])
         setCurrentStep('ORDER_CREATED')
         setActiveStepIndex(2)
@@ -691,7 +745,8 @@ const PointOfSale: React.FC = () => {
   }
 
   const handlePaymentMethodSelect = async (paymentType: 'cash' | 'card' | 'qr') => {
-    if (!cartToken) {
+    // Cobrando una corrección ya guardada no hay carrito: la venta existe
+    if (!cartToken && !cobrandoDiferencia) {
       setErrorMessage('No hay carrito disponible')
 
       return
@@ -700,6 +755,24 @@ const PointOfSale: React.FC = () => {
     setSelectedPayment(paymentType)
 
     if (orderData) {
+      // La venta nueva de una edición nace sin forma de pago: hay que
+      // registrarla antes de confirmar o de generar el QR. Una sola parte,
+      // por todo lo que falta cobrar
+      if (cobrandoDiferencia) {
+        try {
+          setErrorMessage('')
+          await setOrderPaymentMutation.mutateAsync({
+            orderId: orderData.id,
+            data: { payments: [{ method: paymentType, amount: Number(aCobrar ?? orderData.totalPrice) }] }
+          })
+        } catch (error: any) {
+          setErrorMessage(error?.response?.data?.message || 'No se pudo registrar la forma de pago')
+          setSelectedPayment('')
+
+          return
+        }
+      }
+
       if (paymentType === 'qr') {
         try {
           setErrorMessage('')
@@ -802,7 +875,8 @@ const PointOfSale: React.FC = () => {
   }
 
   const confirmPayment = async () => {
-    if (isEditingOrder && editingOrderId) {
+    // Cobrando la diferencia ya no se edita nada: se confirma la venta nueva
+    if (isEditingOrder && editingOrderId && !cobrandoDiferencia) {
       return confirmEditOrder()
     }
 
@@ -861,6 +935,24 @@ const PointOfSale: React.FC = () => {
       })
 
       setNewOrderId(updatedOrder.id)
+
+      // Desde el 01/12/2026 el guardado NO siempre termina la edición: si la
+      // corrección quedó más cara, deja una venta nueva pendiente con la
+      // diferencia. Si no la cobramos, la edición se deshace sola al vencer
+      if (updatedOrder.nextStep === 'payment') {
+        setOrderData(updatedOrder)
+        setACobrar(updatedOrder.amountDue ?? null)
+
+        if (updatedOrder.expiresAt) setOrderExpiresAt(new Date(updatedOrder.expiresAt))
+        setCobrandoDiferencia(true)
+        setSelectedPayment('')
+        setCurrentStep('ORDER_CREATED')
+        setActiveStepIndex(2)
+        setShowPaymentDialog(true)
+
+        return
+      }
+
       setCurrentStep('COMPLETED')
       setShowPaymentDialog(false)
       setShowSuccessDialog(true)
@@ -872,6 +964,88 @@ const PointOfSale: React.FC = () => {
       setErrorMessage(error?.response?.data?.message || 'Error al actualizar la orden')
       setCurrentStep('ORDER_CREATED')
       setActiveStepIndex(2)
+    }
+  }
+
+  // Deshacer la edición: la venta original vuelve a quedar como estaba. Sirve
+  // tanto antes de guardar como con la diferencia sin cobrar (ahí el id es el
+  // de la réplica, y el back lo resuelve igual)
+  const cancelarEdicion = async () => {
+    const id = cobrandoDiferencia && orderData ? orderData.id : editingOrderId
+
+    if (!id) return
+
+    try {
+      await cancelEditMutation.mutateAsync(id)
+      router.push('/sales/list')
+    } catch (error: any) {
+      setErrorMessage(error?.response?.data?.message || 'No se pudo cancelar la edición')
+    }
+  }
+
+  // Cobrar repartiendo entre varios medios y/o con gift card (doc 19 §2).
+  //
+  // El flujo de un solo medio no cambió: ahí la venta nace con su
+  // `payment_type` como siempre. Acá la venta se crea SIN forma de pago y el
+  // reparto se registra después, que es la única manera de combinar medios.
+  const cobrarCombinado = async (partes: ParteDePago[], giftCard?: { code: string; amount: number }) => {
+    // Sin carrito solo se puede si la venta ya existe (cobro de una
+    // corrección guardada): ahí no hay nada que crear, solo registrar el pago
+    if (!cartToken && !orderData) {
+      setErrorMessage('No hay carrito disponible')
+
+      return
+    }
+
+    try {
+      setErrorMessage('')
+
+      // La venta puede existir ya (se volvió atrás para cambiar el reparto)
+      let venta = orderData
+
+      if (!venta) {
+        venta = await createOrderMutation.mutateAsync({
+          items: cartToken,
+          billing,
+          ...(linkedTransferId && { branchTransferId: linkedTransferId })
+        })
+
+        setOrderData(venta)
+
+        if (venta.expiresAt) setOrderExpiresAt(new Date(venta.expiresAt))
+      }
+
+      const conPago = await setOrderPaymentMutation.mutateAsync({
+        orderId: venta.id,
+        data: { payments: partes, ...(giftCard ? { giftCard } : {}) }
+      })
+
+      setOrderData(conPago)
+
+      // Con una parte por QR el banco confirma la venta: primero se cobra lo
+      // demás en el mostrador y recién después se genera el QR
+      if (conPago.nextStep === 'qr') {
+        setSelectedPayment('qr')
+
+        const qrResponse = await generateQRMutation.mutateAsync({
+          orderId: venta.id,
+          gloss: 'PAGO TIENDA MONERO'
+        })
+
+        setQrData(qrResponse)
+        setIsVerifyingPayment(true)
+        setCurrentStep('PAYMENT')
+        setActiveStepIndex(3)
+
+        return
+      }
+
+      // Todo se cobra en el momento: queda confirmar
+      setSelectedPayment('cash')
+      setCurrentStep('ORDER_CREATED')
+      setActiveStepIndex(2)
+    } catch (error: any) {
+      setErrorMessage(error?.response?.data?.message || 'No se pudo registrar el cobro')
     }
   }
 
@@ -922,6 +1096,15 @@ const PointOfSale: React.FC = () => {
   }
 
   const handleCloseWithoutOrder = () => {
+    // Con la diferencia sin cobrar, cerrar no deshace nada: la venta nueva
+    // queda pendiente y, si nadie la cobra, la edición se deshace sola al
+    // vencer. Para deshacerla ahora está "Cancelar edición"
+    if (cobrandoDiferencia) {
+      setErrorMessage(
+        'La corrección quedó pendiente de cobro. Cóbrela o use "Cancelar edición" para deshacerla.'
+      )
+    }
+
     setShowPaymentDialog(false)
     setCurrentStep('BUILDING_CART')
     setActiveStepIndex(0)
@@ -1369,12 +1552,20 @@ const PointOfSale: React.FC = () => {
               isEditingOrder={isEditingOrder}
               editingOrderId={editingOrderId}
               outOfStockVariantIds={sinStock}
+              minimoDeLaEdicion={editInfo?.minimumTotal ?? null}
+              porDebajoDelMinimo={!!editInfo?.belowMinimum}
+              diferenciaACobrar={editInfo?.amountDue ?? null}
+              diferenciaBloqueada={!!editInfo?.differenceBlocked}
+              onCancelEdit={cancelarEdicion}
             />
           </Grid>
         </Grid>
       </Box>
 
-      {/* Diálogo de pago  */}
+      {/* Diálogo de pago.
+          `onCobroCombinado` va también cuando se cobra una diferencia: sin eso,
+          el mismo cobro ofrecía medios distintos según si se venía de corregir
+          en el POS o del listado de ventas */}
       <PaymentDialog
         open={showPaymentDialog}
         orderData={orderData}
@@ -1390,7 +1581,11 @@ const PointOfSale: React.FC = () => {
         onPaymentSelect={handlePaymentMethodSelect}
         onConfirmPayment={confirmPayment}
         onCancelOrder={() => setShowCancelDialog(true)}
-        isEditingOrder={isEditingOrder}
+        isEditingOrder={isEditingOrder && !cobrandoDiferencia}
+        montoACobrar={cobrandoDiferencia ? Number(aCobrar ?? 0) : null}
+
+        onCobroCombinado={isEditingOrder && !cobrandoDiferencia ? undefined : cobrarCombinado}
+        onCancelEdit={cancelarEdicion}
         keptPrices={keptPrices}
         editingOrderId={editingOrderId}
         billing={billing}

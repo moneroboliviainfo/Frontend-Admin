@@ -12,6 +12,9 @@ import type {
   ConfirmOrderRequest,
   ConfirmOrderResponse,
   CancelOrderResponse,
+  EditOrderResponse,
+  OrderPaymentRequest,
+  OrderPaymentResponse,
   OrdersListParams,
   OrdersListResponse,
   OrdersPendingCount,
@@ -168,8 +171,29 @@ class CartServiceClass {
   }
 
   // Actualizar orden (editar items)
-  async updateOrder(orderId: number, items: string): Promise<Order> {
-    const response = await apiClient.patch<Order>(`/api/orders/${orderId}`, { items })
+  // Guardar la edicion. Desde el 01/12/2026 acepta la venta tal como esta
+  // (`sent`/`paid`): ya no hay que anularla antes con cancel-for-edit.
+  //
+  // Responde la REPLICA (otra orden) y `nextStep`: con 'payment' quedo
+  // pendiente y hay que cobrarle la diferencia; con 'done' ya esta
+  async updateOrder(orderId: number, items: string): Promise<EditOrderResponse> {
+    const response = await apiClient.patch<EditOrderResponse>(`/api/orders/${orderId}`, { items })
+
+    return response.data
+  }
+
+  // Deshacer una edicion que todavia no se cobro. Sirve el id de la venta
+  // original o el de la replica; es idempotente
+  async cancelEdit(orderId: number): Promise<Order> {
+    const response = await apiClient.post<Order>(`/api/orders/${orderId}/cancel-edit`)
+
+    return response.data
+  }
+
+  // El reparto del cobro de una venta pendiente. Se puede repetir mientras no
+  // se confirme: cada llamada reemplaza el reparto entero
+  async setOrderPayment(orderId: number, data: OrderPaymentRequest): Promise<OrderPaymentResponse> {
+    const response = await apiClient.put<OrderPaymentResponse>(`/api/orders/${orderId}/payment`, data)
 
     return response.data
   }

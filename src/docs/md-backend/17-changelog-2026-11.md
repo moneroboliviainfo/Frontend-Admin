@@ -213,7 +213,7 @@ Detalle en [05](05-orders-lifecycle-and-pos.md) §7 (ya actualizado).
 | # | Cambio | Impacto en el front | Detalle |
 |---|---|---|---|
 | 1 | La venta corregida conserva el precio y descuento originales **por producto**, hasta la cantidad original; lo de más o los productos nuevos van al precio de hoy en una línea aparte | Mostrar las líneas como vienen (puede haber dos líneas de la misma variante con distinto precio) | [05](05-orders-lifecycle-and-pos.md) §7 |
-| 2 | Endpoint nuevo **`POST /orders/:id/edit-reprice`** (M, C, su sucursal, venta en `CANCELLED_FOR_EDIT`): `{ items }` → misma respuesta que `reprice` + `keptPrices` (lo cobrado en la original, con `remaining`). Da los mismos precios que va a cobrar el `PATCH` | En modo edición, llamarlo **en vez de** `POST /orders/reprice` (que muestra los precios de hoy); aviso "precio original" con `keptPrices` | [05](05-orders-lifecycle-and-pos.md) §7 |
+| 2 | Endpoint nuevo **`POST /orders/:id/edit-reprice`** (M, C, su sucursal, venta en `CANCELLED_FOR_EDIT` — **desde el 1/12 también `sent`/`paid`, con más campos y plazo**: ver [20](20-changelog-2026-12.md)): `{ items }` → misma respuesta que `reprice` + `keptPrices` (lo cobrado en la original, con `remaining`). Da los mismos precios que va a cobrar el `PATCH` | En modo edición, llamarlo **en vez de** `POST /orders/reprice` (que muestra los precios de hoy); aviso "precio original" con `keptPrices` | [05](05-orders-lifecycle-and-pos.md) §7 |
 
 **Qué se rompe:** nada. Pero si en modo edición se sigue usando
 `POST /orders/reprice`, la vista previa puede mostrar un total distinto del

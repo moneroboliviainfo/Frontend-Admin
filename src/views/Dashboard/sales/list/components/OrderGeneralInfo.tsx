@@ -13,9 +13,25 @@ import Grid from '@mui/material/Grid2'
 import Typography from '@mui/material/Typography'
 
 import type { Order } from '@/types/api/sales'
-import { formatDate, getEstadoColor, getEstadoLabel, getPaymentLabel, getTipoLabel } from './orderFormatters'
+import {
+  formatDate,
+  getEstadoColor,
+  getEstadoLabel,
+  getTipoLabel,
+  medioDePago,
+  numeroDeVenta
+} from './orderFormatters'
 
 const OrderGeneralInfo = ({ order }: { order: Order }) => {
+  // Cuánto entró por cada medio. Acá son los montos de TODA la venta, también
+  // si se corrigió y la diferencia se cobró con otro medio (doc 19 §6.8)
+  const reparto = [
+    { nombre: 'Efectivo', monto: Number(order.cashPaid ?? 0) },
+    { nombre: 'Tarjeta', monto: Number(order.cardPaid ?? 0) },
+    { nombre: 'QR', monto: Number(order.qrPaid ?? 0) },
+    { nombre: 'Gift card', monto: Number(order.giftCardApplied ?? 0) }
+  ].filter(parte => parte.monto > 0)
+
   return (
     <Card variant='outlined'>
       <CardContent>
@@ -28,10 +44,10 @@ const OrderGeneralInfo = ({ order }: { order: Order }) => {
             <Box className='space-y-4'>
               <Box>
                 <Typography variant='overline' className='text-textSecondary text-xs font-medium'>
-                  ID de Orden
+                  N° de Venta
                 </Typography>
                 <Typography variant='h6' className='font-bold mt-1'>
-                  #{order.inherited_id || order.id}
+                  #{numeroDeVenta(order)}
                 </Typography>
               </Box>
 
@@ -49,8 +65,17 @@ const OrderGeneralInfo = ({ order }: { order: Order }) => {
                   Método de Pago
                 </Typography>
                 <Typography variant='body1' className='font-semibold mt-1'>
-                  {order.payment_type ? getPaymentLabel(order.payment_type) : 'N/A'}
+                  {medioDePago(order)}
                 </Typography>
+
+                {/* Con un solo medio el detalle no agrega nada: el monto ya es
+                    el total de la venta */}
+                {reparto.length > 1 &&
+                  reparto.map(parte => (
+                    <Typography key={parte.nombre} variant='caption' color='text.secondary' className='block'>
+                      {parte.nombre}: Bs. {parte.monto.toFixed(2)}
+                    </Typography>
+                  ))}
               </Box>
 
               <Box>

@@ -46,6 +46,8 @@ GET /settings                      (ADMIN, SUPERVISOR, MANAGER, CASHIER)
 → {
     "id": 1,
     "branchRequestPickupDays": 3,   // plazo de reserva y retiro del pedido para un cliente
+    "saleEditDays": 10,             // días para editar o cancelar una venta (19 §6.0)
+    // + configuración de gift cards (18 §1)
     "updatedAt": "...",
     "updatedBy": { "id": 1, "name": "admin" } | null
   }
@@ -444,7 +446,7 @@ Además de lo de 11 §6:
   "pickupDeadline": "...",         // fijado al recibir (sección 2)
   "holdUntil": "...",              // = pickupDeadline
   "forCustomer": true,             // pedido para un cliente (cobrado); false = pedido para la tienda
-  "pickupOrder": { "id": 120, "status": "sent", "expiresAt": null },  // venta de retiro
+  "pickupOrder": { "id": 120, "status": "sent", "expiresAt": null, "inherited_id": 100 },  // venta de retiro: número = inherited_id ?? id (si la venta se editó, es la réplica)
   "payments": [ { "id": 1, "type": "advance", "amount": "850.00", "paymentType": "qr", "note": null, "createdAt": "...", "createdBy": null } ],
   // calculados en la respuesta:
   "paymentExpired": false,

@@ -55,10 +55,55 @@ export interface KeptPrice {
 }
 
 // POST /orders/:id/edit-reprice — la vista previa de una venta en edicion.
-// Es `reprice` + los precios conservados, y da exactamente lo que va a cobrar
-// el PATCH con ese mismo carrito
+// Es `reprice` + los precios conservados + cuanto hay que cobrar.
+//
+// Desde el 01/12/2026 una correccion NUNCA puede valer menos que la venta que
+// se edita, y si vale mas se cobra la diferencia: por eso trae el minimo y
+// cuanto falta cobrar
 export interface EditRepriceResponse extends RepriceResponse {
   keptPrices?: KeptPrice[]
+
+  // Total de la venta corregida (con el envio que el cliente ya pago)
+  orderTotal?: string
+  shipmentPrice?: string
+
+  // Lo ya pagado en la version anterior: no se devuelve
+  editCredit?: string
+
+  // Por debajo de esto el PATCH responde 400
+  minimumTotal?: string
+
+  // true = el PATCH lo rechazaria. Aca NO es error: se avisa mientras se arma
+  // el carrito y se deshabilita Guardar
+  belowMinimum?: boolean
+
+  // La diferencia a cobrar ("0.00" si no hay)
+  amountDue?: string
+
+  // Venta web que queda mas cara: el PATCH daria 409 (todavia no se cobra)
+  differenceBlocked?: boolean
+}
+
+// La respuesta del PATCH: la replica, mas que hacer con ella
+export interface EditOrderResponse extends Order {
+  amountDue?: string
+
+  // 'done'    -> la edicion ya quedo aplicada
+  // 'payment' -> la replica quedo pendiente: hay que cobrarle la diferencia
+  nextStep?: 'done' | 'payment'
+}
+
+// PUT /orders/:id/payment — el reparto del cobro. Una parte por medio
+export interface OrderPaymentRequest {
+  payments: { method: 'cash' | 'card' | 'qr'; amount: number }[]
+  giftCard?: { code: string; amount?: number }
+}
+
+export interface OrderPaymentResponse extends Order {
+
+  // 'confirm' -> se cobra en el momento y se confirma
+  // 'qr'      -> hay una parte por QR: generar el QR y esperar al banco
+  nextStep?: 'confirm' | 'qr'
 }
 
 export interface RepriceError {
@@ -289,11 +334,50 @@ export type OrderStatus =
   | 'expired'
   | 'cancelled_for_edit'
 
+// Con que medios se cobro una venta. El orden lo fija el back
+export type PaymentMethodUsed = 'cash' | 'card' | 'card_online' | 'qr' | 'giftCard'
+
+// La correccion de una venta que todavia no se cobro (doc 19 §6.8). Vive en
+// la venta que corrige: en el listado no sale como una venta aparte
+export interface PendingEdit {
+
+  // El id de la replica: es el que se usa para cobrarla, pedirle el QR o
+  // deshacerla. NO es el numero de la venta
+  id: number
+  totalPrice: string
+  amountDue: string
+
+  // Hasta cuando se puede cobrar; despues la correccion se deshace sola
+  expiresAt: string | null
+}
+
 export interface Order {
   id: number
   type: 'in_store' | 'online'
   status: OrderStatus
-  payment_type: 'cash' | 'card' | 'qr' | 'card_online'
+
+  // Desde el 01/12/2026 puede venir:
+  //   null    -> venta en tienda que todavia no eligio la forma de pago
+  //   'mixed' -> se cobro con mas de un medio (el back lo pone; no se manda)
+  // Para MOSTRAR el medio hay que usar `paymentMethods`, no esto
+  payment_type: 'cash' | 'card' | 'qr' | 'card_online' | 'mixed' | null
+
+  // Con que se pago, en orden fijo y solo los usados. [] = todavia nada
+  paymentMethods?: PaymentMethodUsed[]
+
+  // Cuanto entro por cada medio en ESTA venta
+  cashPaid?: string
+  cardPaid?: string
+  qrPaid?: string
+  giftCardApplied?: string
+
+  // Solo en la replica de una edicion: lo ya pagado en la version anterior
+  editCredit?: string
+  editedAt?: string | null
+
+  // QR anulados en el banco porque cambio la forma de pago o se cancelo la
+  // edicion: solo rastro, ya no se pueden pagar
+  voidedQrIds?: string[]
 
   branchTransferId?: number
   codigoMetodoPago: number | null
@@ -327,6 +411,31 @@ export interface Order {
   cancelledAt?: string | null
   sentAt?: string | null
   facturasAnteriores?: FacturaAnterior[]
+
+  // La factura mostrada es de ANTES de una correccion: sigue valiendo, pero
+  // no refleja la venta de ahora. Pasa con cualquier correccion, aunque el
+  // total no cambie (doc 07 "Factura de una venta editada")
+  facturaDesactualizada?: boolean
+
+  // Correccion guardada sin cobrar la diferencia. null = no hay
+  pendingEdit?: PendingEdit | null
+
+  // Lo que falta cobrar de una venta `pending`:
+  // `totalPrice - advanceApplied - editCredit`. En una replica es la
+  // diferencia de la correccion (el mismo numero que `pendingEdit.amountDue`).
+  // null si la venta no esta `pending`. Desde el 04/12/2026: antes habia que
+  // calcularlo, y la cuenta se olvidaba del anticipo de un pedido
+  amountDue?: string | null
+
+  // Plazo del SIN para anular la factura mostrada (instante EXCLUSIVO: el
+  // arranque del dia 10 del mes siguiente a la emision). Viene con la factura
+  // VALIDADA (anular) o ANULADA (revertir); null en cualquier otro caso
+  facturaAnulableHasta?: string | null
+
+  // Instante EXCLUSIVO en que la venta deja de poderse corregir o cancelar
+  // (doc 19 §6.0). No lo miran una venta sin cobrar ni una correccion ya
+  // empezada
+  editableUntil?: string | null
 }
 
 export interface BillingInfo {
@@ -456,7 +565,11 @@ export interface VerificarNitResponse {
 
 export interface CreateOrderRequest {
   items: string
-  payment_type: 'cash' | 'card' | 'qr' | 'card_online'
+
+  // Opcional desde el 01/12/2026: sin el, la venta nace sin forma de pago y
+  // el reparto se registra despues con PUT /orders/:id/payment, que es lo
+  // unico que permite combinar medios o usar una gift card
+  payment_type?: 'cash' | 'card' | 'qr' | 'card_online'
   billing: BillingInfo
 
   // Pedido entre sucursales que el cliente retira con esta venta: el back lo
@@ -521,7 +634,10 @@ export interface OrdersListParams {
   type?: 'in_store' | 'online' | 'all'
   startDate?: string
   endDate?: string
-  paymentType?: 'cash' | 'card' | 'qr'
+
+  // Desde el 01/12/2026 trae toda venta que USO ese medio, sola o combinada;
+  // 'mixed' son las que combinaron varios
+  paymentType?: 'cash' | 'card' | 'qr' | 'giftCard' | 'mixed'
 
   // El back lo acepta aunque no estaba tipado: 'paid' son las online cobradas
   // y sin despachar

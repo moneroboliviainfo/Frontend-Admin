@@ -24,3 +24,34 @@ export const normalizeFactura = (factura: Factura): Factura => ({
     subTotal: toNumber(detalle.subTotal)
   }))
 })
+
+// La factura tal como la manda el back (decimales y codigos como texto) pasada
+// al tipo que esperan los impresores.
+//
+// Es la misma conversion que hacian a mano el detalle de una venta y la lista
+// de facturas. Importa mas de lo que parece: `codigoEmision` se compara con
+// `=== 1` para decidir la leyenda de "en linea" o "fuera de linea", y con el
+// texto "1" esa comparacion siempre daba falso
+export const facturaParaImprimir = (raw: any): Factura => ({
+  ...raw,
+  nitEmisor: toNumber(raw.nitEmisor),
+  montoTotal: toNumber(raw.montoTotal),
+  montoTotalSujetoIva: toNumber(raw.montoTotalSujetoIva),
+  tipoCambio: toNumber(raw.tipoCambio),
+  montoTotalMoneda: toNumber(raw.montoTotalMoneda),
+  montoGiftCard: raw.montoGiftCard === null || raw.montoGiftCard === undefined ? null : toNumber(raw.montoGiftCard),
+  descuentoAdicional: toNumber(raw.descuentoAdicional),
+  codigoEmision: toNumber(raw.codigoEmision) || 1,
+  codigoDescripcion: raw.codigoDescripcion || '',
+  codigoEstado: toNumber(raw.codigoEstado),
+  codigoRecepcion: raw.codigoRecepcion || '',
+  transaccion: raw.transaccion || false,
+  fechaRespuesta: raw.fechaRespuesta || '',
+  detalles: (raw.detalles || []).map((detalle: any) => ({
+    ...detalle,
+    cantidad: toNumber(detalle.cantidad),
+    precioUnitario: toNumber(detalle.precioUnitario),
+    subTotal: toNumber(detalle.subTotal),
+    montoDescuento: detalle.montoDescuento === null || detalle.montoDescuento === undefined ? null : toNumber(detalle.montoDescuento)
+  }))
+})

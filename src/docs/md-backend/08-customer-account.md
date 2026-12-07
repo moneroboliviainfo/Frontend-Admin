@@ -13,6 +13,12 @@ Datos del cliente logueado, con `address[]` (cada una con su `place`) y
 `orders[]` (**todas** sus órdenes, sin paginar y sin relaciones: para el
 detalle, `GET /web-page/customers/order/:id`). Un guest recibe los dos vacíos.
 
+Una orden que el staff **editó** (p. ej. cambió una talla) sale **una sola
+vez**: la versión vigente, con `inherited_id` = el número original (mostrá
+`inherited_id ?? id`) y `cashPaid`/`cardPaid`/`qrPaid`/`giftCardApplied` de
+toda la venta. Las versiones reemplazadas (`completed_edition`) ya no salen en
+`orders[]`. Ver [19](19-payment-step-and-sale-edits.md) §6.8.
+
 ⚠️ En `orders[]` una orden vencida puede seguir como `pending` hasta que otra
 lectura la actualice: tratá como vencida cualquier `pending` con `expiresAt` en
 el pasado. El detalle sí viene actualizado (`expired`). Una orden con tarjeta
@@ -56,6 +62,25 @@ vía `POST /orders/cancel/:id`). Otro estado, ya vencida o de otro cliente →
 `404`. **La orden cancelada desaparece**: deja de salir en `orders[]` y su
 detalle pasa a dar `404`, así que usá la respuesta de este `POST` para mostrar
 el resultado.
+
+Las órdenes web pagadas con **pagos mixtos** no existen (en la web se sigue
+eligiendo un solo medio al crear la orden). Las órdenes traen
+`paymentMethods` (p. ej. `["qr"]`); `payment_type` puede venir `"mixed"`
+solo en ventas de tienda.
+
+## Mis gift cards
+
+```
+GET  /web-page/gift-cards?page=&limit=      (paginado, de la más nueva a la más vieja)
+GET  /web-page/gift-cards/:id
+POST /web-page/gift-cards/:id/cancel        (descartar una sin pagar)
+```
+
+Las gift cards que compró el cliente en la web (un invitado: solo las de su
+sesión), con su saldo (`available`), vencimiento y estado. El código completo
+viene solo de las `active`. Comprar, pagar y la forma de la respuesta: ver
+[18-gift-cards.md](18-gift-cards.md) §7. Las gift cards **se usan solo en
+tienda**: en el checkout web no hay campo para el código.
 
 ## Lo que NO existe para el cliente
 

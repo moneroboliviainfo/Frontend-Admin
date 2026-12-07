@@ -93,12 +93,14 @@ A = ADMIN, S = SUPERVISOR, M = MANAGER, C = CASHIER.
 
 | Endpoint | Roles | Nota |
 |---|---|---|
-| `POST /orders/in-store` | M, C | crear venta en tienda (acepta `branchTransferId?` para retirar un pedido) |
-| `POST /orders/confirm/:id` | M, C | confirmar pago CASH/CARD manual |
-| `POST /orders/cancel/:id` | M, C | anular venta |
-| `POST /orders/cancel-for-edit/:id` | M, C | paso 1 de editar una venta |
-| `POST /orders/:id/edit-reprice` | M, C | vista previa de la edición (precio conservado); solo ventas de su sucursal en `CANCELLED_FOR_EDIT` |
-| `PATCH /orders/:id` | M, C | paso 2 de editar (nuevos items) |
+| `POST /orders/in-store` | M, C | crear venta en tienda (acepta `branchTransferId?` para retirar un pedido; `payment_type` opcional) |
+| `PUT /orders/:id/payment` | M, C | **nuevo**: elegir/cambiar la forma de pago de una venta `pending` de su sucursal (pagos mixtos + gift card) — ver [19](19-payment-step-and-sale-edits.md) |
+| `POST /orders/confirm/:id` | M, C | confirmar una venta con efectivo/datáfono (sin parte QR) |
+| `POST /orders/cancel/:id` | M, C | anular venta (sobre una réplica `pending` = deshacer la edición) |
+| `POST /orders/:id/edit-reprice` | M, C | vista previa de la edición (precio conservado); ventas de su sucursal `sent`, `paid` o `cancelled_for_edit` |
+| `PATCH /orders/:id` | M, C | editar: acepta la venta `sent`/`paid` directo (o `cancelled_for_edit`); crea la réplica |
+| `POST /orders/:id/cancel-edit` | M, C | **nuevo**: deshacer una edición sin cobrar (`id` = la venta editada o su réplica) |
+| `POST /orders/cancel-for-edit/:id` | M, C | **opcional** (compatibilidad): ya no hace falta antes del `PATCH` |
 | `PUT /orders/change-status/:id` | M, C | cambiar estado PAID → SENT (envío online) |
 | `GET /orders/pending-count` | A, S, M, C | badge de ventas online por despachar (+ `orderIds`) — M/C su sucursal, A/S `?branchId` o todas |
 | `GET /orders` | A, S, M, C | lista |
@@ -182,8 +184,24 @@ hacer ahora (ya filtradas por rol y sucursal).
 
 | Endpoint | Roles | Notas |
 |---|---|---|
-| `GET /settings` | A, S, M, C | plazo de reserva de los pedidos para un cliente |
-| `PATCH /settings` | A, S | editarlo (aplica a los pedidos que se reciban desde ahora) |
+| `GET /settings` | A, S, M, C | plazo de reserva de los pedidos para un cliente, días para editar una venta (`saleEditDays`) y configuración de gift cards |
+| `PATCH /settings` | A, S | editarlo (el plazo de reserva aplica a los pedidos que se reciban desde ahora; `saleEditDays` a todas las ventas, ver [19](19-payment-step-and-sale-edits.md) §6.0; gift cards: ver [18](18-gift-cards.md) §1) |
+
+### Gift cards (`/gift-cards`)
+
+| Endpoint | Roles | Nota |
+|---|---|---|
+| `POST /gift-cards` | M, C | vender en tienda (caja abierta) |
+| `POST /payments/generate-qr/gift-card/:id` | M, C | QR de una vendida en su sucursal |
+| `POST /gift-cards/lookup` | A, S, M, C | buscar por código (cualquier sucursal) |
+| `GET /gift-cards` | A, S, M, C | M/C solo su sucursal; A/S `?branchId=` o todas |
+| `GET /gift-cards/:id` | A, S, M, C | M/C solo su sucursal (otra → `404`) |
+| `POST /gift-cards/:id/cancel` | M, C | descartar una sin pagar de su sucursal |
+| `POST /gift-cards/:id/void` | M, C | anular y devolver en efectivo (cualquier tienda, con el código) |
+| `POST /gift-cards/:id/facturar(-contingencia)` | A, S, M, C | reintentar la factura de emisión; M/C solo su sucursal |
+
+Usarla para pagar va en `PUT /orders/:id/payment` (M, C). Detalle en
+[18-gift-cards.md](18-gift-cards.md).
 
 ### Billing / facturación
 
@@ -250,8 +268,13 @@ Los endpoints directos contra el SIN (no `/orders/:id/facturar`). Ver
 `web-page/*` (products, categories, subcategories, discounts, sizes,
 outfits, places, branches, customers* — este último es `@Auth()` customer),
 `searchs`, `cart`, `auth/*`, `payments/qr/*`, `payments/card/*`,
-`advertisements` (GET), `shipments` (GET), `orders/reprice`, `shipping/rates`.
+`advertisements` (GET), `shipments` (GET), `orders/reprice`, `shipping/rates`,
+`web-page/gift-cards/config`.
 
 ### Solo customer autenticado (`@Auth()`)
 
-`addresses/*`, `web-page/customers/*`, `web-page/orders/online`.
+`addresses/*`, `web-page/customers/*`, `web-page/orders/online`,
+`web-page/gift-cards` (comprar, listar, detalle, `:id/cancel`),
+`POST /payments/generate-qr/web-gift-card/:id`,
+`POST /payments/card/gift-card/checkout-params` (token de cliente o de
+invitado; a diferencia del checkout de órdenes, **no** son públicos).

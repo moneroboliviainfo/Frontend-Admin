@@ -36,19 +36,19 @@ import { useQueryClient } from '@tanstack/react-query'
 import {
   useCancelOrder,
   useSendOrder,
-  useCancelOrderForEdit,
   useBranches,
   useFacturar,
   useCafcs,
   useFacturarContingencia,
   useAnularFactura,
   useRevertirAnulacion,
-  useTiposDocumentoIdentidad,
   useSearchBilling,
   useVerificarNit,
   useGetOrder,
-  useEventosSignificativosBySucursal
+  useEventosSignificativosBySucursal,
+  useCancelEdit
 } from '@/hooks/useSales'
+import { CODIGO_CI, CODIGO_NIT, TIPOS_DOCUMENTO_IDENTIDAD } from '@/data/siat/tiposDocumentoIdentidad'
 import { printInvoice } from '@/utils/invoicePrinter'
 import { useUserRole } from '@/hooks/useUserRole'
 import { useBranchContext } from '@/contexts/BranchContext'
@@ -61,7 +61,16 @@ import OrderItemsTable from './components/OrderItemsTable'
 import OrderPreviousInvoices from './components/OrderPreviousInvoices'
 import OrderShippingAddress from './components/OrderShippingAddress'
 import OrderShippingInfo from './components/OrderShippingInfo'
-import { getFedexPdfUrl, getFedexTrackingNumber } from './components/orderFormatters'
+import {
+  formatDate,
+  getFedexPdfUrl,
+  getFedexTrackingNumber,
+  numeroDeVenta,
+  plazoDeEdicionVencido,
+  ultimoDiaParaEditar,
+  ultimoDiaParaAnular,
+  seVencioElPlazoParaAnular
+} from './components/orderFormatters'
 import type {
   Order,
   OrderItem,
@@ -69,7 +78,6 @@ import type {
   Cafc,
   Factura,
   BillingInfo,
-  TipoDocumentoIdentidad,
   OrderFacturaDetalle,
   EventoSignificativo
 } from '@/types/api/sales'
@@ -155,7 +163,7 @@ const OrderDetailsModal = ({ open, onClose, order: orderProp }: OrderDetailsModa
 
   const cancelOrderMutation = useCancelOrder()
   const sendOrderMutation = useSendOrder()
-  const cancelForEditMutation = useCancelOrderForEdit()
+  const cancelEditMutation = useCancelEdit()
 
   // MANAGER/CASHIER ya tienen su sucursal fija desde el login (user.branch) — no eligen
   const { userBranch, needsBranchSelector, hasFixedBranch, isAdminLike } = useUserRole()
@@ -169,6 +177,7 @@ const OrderDetailsModal = ({ open, onClose, order: orderProp }: OrderDetailsModa
   // porque, aunque el doc lo liste igual, hoy se usa desde este panel.
   const puedeOperarLaVenta = !isAdminLike
 
+
   // Hooks de facturación
   const { data: branchesData, isLoading: isLoadingBranches } = useBranches(needsBranchSelector)
   const facturarMutation = useFacturar()
@@ -180,38 +189,18 @@ const OrderDetailsModal = ({ open, onClose, order: orderProp }: OrderDetailsModa
   const { data: cafcsData } = useCafcs()
 
   // Hooks para edición de datos de facturación
-  //
-  // El branchId va SIEMPRE que se tenga: para ADMIN/SUPERVISOR el back no puede
-  // deducir la sucursal de la sesion y responde 403 "La sucursal no pudo ser
-  // determinada". Es la misma sucursal con la que se factura la orden, no la del
-  // selector de la navbar, asi que sale de `selectedBranchId` de este modal.
-  //
-  // Mientras el admin no haya elegido sucursal la consulta ni se dispara; un
-  // MANAGER/CASHIER no manda nada y el back usa la suya.
-  const branchIdFacturacion = typeof selectedBranchId === 'number' ? selectedBranchId : undefined
-
-  const { data: tiposDocumentoData } = useTiposDocumentoIdentidad(
-    branchIdFacturacion,
-    !needsBranchSelector || branchIdFacturacion !== undefined
-  )
-
   const { data: billingSearchData, isFetching: isSearchingBilling } = useSearchBilling(searchCi)
   const verificarNitMutation = useVerificarNit()
 
-  // Extraer tipos de documento
-  const tiposDocumento: TipoDocumentoIdentidad[] = useMemo(() => {
-    if (tiposDocumentoData?.parametrica?.[0]?.payload) {
-      return tiposDocumentoData.parametrica[0].payload
-    }
-
-    return []
-  }, [tiposDocumentoData])
-
-  // Verificar si el tipo de documento requiere solo números
+  // Los tipos de documento son una lista fija del SIN
+  // (ver data/siat/tiposDocumentoIdentidad): antes se le pedian al SIAT, y en
+  // esta pantalla la consulta ni se disparaba hasta que el admin eligiera
+  // sucursal, asi que el select arrancaba vacio
   const requiresOnlyNumbers =
-    editableBilling.codigoTipoDocumentoIdentidad === 1 || editableBilling.codigoTipoDocumentoIdentidad === 5
+    editableBilling.codigoTipoDocumentoIdentidad === CODIGO_CI ||
+    editableBilling.codigoTipoDocumentoIdentidad === CODIGO_NIT
 
-  const isNitSelected = editableBilling.codigoTipoDocumentoIdentidad === 5
+  const isNitSelected = editableBilling.codigoTipoDocumentoIdentidad === CODIGO_NIT
 
   // Obtener sucursal seleccionada
   const selectedBranch = useMemo(() => {
@@ -319,6 +308,35 @@ const OrderDetailsModal = ({ open, onClose, order: orderProp }: OrderDetailsModa
 
   if (!open || !order) {
     return null
+  }
+
+  // Plazo para corregir o cancelar una venta cobrada (`saleEditDays`, por
+  // defecto 10 dias). Una correccion ya empezada no lo mira: se puede cobrar
+  // o deshacer siempre
+  const plazoVencido = plazoDeEdicionVencido(order) && !order.pendingEdit
+  const ultimoDiaDePlazo = ultimoDiaParaEditar(order)
+
+  // Cobrar la diferencia de una corrección guardada: la paga el POS, con el id
+  // de la RÉPLICA (`pendingEdit.id`), no con el número de la venta
+  const cobrarCorreccion = () => {
+    if (!order.pendingEdit) return
+
+    onClose()
+    router.push(`/sales/instore?cobrarEdicion=${order.pendingEdit.id}`)
+  }
+
+  // Deshacerla: la venta vuelve a quedar exactamente como estaba
+  const deshacerCorreccion = async () => {
+    if (!order.pendingEdit) return
+
+    try {
+      await cancelEditMutation.mutateAsync(order.pendingEdit.id)
+      queryClient.invalidateQueries({ queryKey: ['orders'] })
+      showMessage('Corrección deshecha: la venta quedó como estaba', 'success')
+      onClose()
+    } catch (error: any) {
+      showMessage(error?.response?.data?.message || 'No se pudo deshacer la corrección', 'error')
+    }
   }
 
   // Handlers para edición de datos de facturación
@@ -474,40 +492,41 @@ const OrderDetailsModal = ({ open, onClose, order: orderProp }: OrderDetailsModa
     setShowEditConfirm(true)
   }
 
-  const handleEditOrderConfirm = async () => {
+  // Desde el 01/12/2026 editar NO anula la venta antes: el guardado la acepta
+  // tal como esta (`sent`/`paid`) y crea la replica recien ahi. Mientras no se
+  // guarde, la venta sigue entera y se puede vender/facturar como siempre.
+  //
+  // Las que quedaron en `cancelled_for_edit` de antes se siguen abriendo igual
+  const handleEditOrderConfirm = () => {
     setShowEditConfirm(false)
+    showMessage('Cargando la venta para editar...', 'info')
 
-    if (order.status === 'cancelled_for_edit') {
-      showMessage('Cargando orden para editar...', 'info')
-      setTimeout(() => {
-        onClose()
-        router.push(`/sales/instore?editOrderId=${order.id}`)
-      }, 500)
-
-      return
-    }
-
-    try {
-      await cancelForEditMutation.mutateAsync(order.id)
-      showMessage('Preparando orden para edición...', 'info')
-      queryClient.invalidateQueries({ queryKey: ['orders'] })
-      setTimeout(() => {
-        onClose()
-        router.push(`/sales/instore?editOrderId=${order.id}`)
-      }, 1000)
-    } catch (error: any) {
-      showMessage(error?.response?.data?.message || 'Error al preparar orden para edición', 'error')
-    }
+    setTimeout(() => {
+      onClose()
+      router.push(`/sales/instore?editOrderId=${order.id}`)
+    }, 500)
   }
 
   const canEditOrder = () => {
     if (!puedeOperarLaVenta) return false
 
-    // Con la guia FedEx ya emitida el backend rechaza el cancel-for-edit
-    if (order.type === 'online' && order.fedex_shipping_data) return false
+    // Ya hay una correccion guardada sin cobrar: el PATCH responde 409. Lo que
+    // corresponde es cobrarla o deshacerla, y eso esta en su propio panel
+    if (order.pendingEdit) return false
 
+    // El backend rechaza TODA venta web con envio FedEx, tenga guia o no
+    if (order.type === 'online' && !order.shipment) return false
+
+    // Una correccion ya empezada no mira el plazo: se puede seguir editando
+    // siempre (es la unica forma de cerrar las ventas que quedaron trabadas
+    // con el modelo anterior)
     if (order.status === 'cancelled_for_edit') return true
+
     if (!['paid', 'sent'].includes(order.status)) return false
+
+    // Pasado el plazo el backend rechaza el guardado: no se ofrece el boton
+    // para no mandar al cajero a editar algo que no va a poder guardar
+    if (plazoVencido) return false
 
     // Se puede editar aunque tenga factura activa
     return true
@@ -517,15 +536,25 @@ const OrderDetailsModal = ({ open, onClose, order: orderProp }: OrderDetailsModa
   const canCancelOrder = () => {
     if (!puedeOperarLaVenta) return false
 
-    if (order.factura && ['VALIDADA', 'PENDIENTE', 'REVERTIDA'].includes(order.factura.estado)) {
-      return false
-    }
+    // El mismo plazo que para editar, y solo para una venta ya cobrada: una
+    // venta sin cobrar se cancela siempre (doc 19 §6.0)
+    if (plazoVencido && ['paid', 'sent'].includes(order.status)) return false
+
+    // Primero hay que resolver la correccion: el back responde 409
+    if (order.pendingEdit) return false
+
+    if (facturaViva) return false
 
     return true
   }
 
-  // Verificar si la factura está bloqueando acciones
-  const hasBlockingFactura = order.factura && ['VALIDADA', 'PENDIENTE', 'REVERTIDA'].includes(order.factura.estado)
+  // "Factura viva" = cualquier estado salvo anulada o rechazada. Incluye las
+  // de contingencia que esperan el paquete (PENDIENTE/ENVIADA/OBSERVADA).
+  //
+  // Es una regla NUESTRA: el backend deja cancelar una venta facturada. La
+  // mantenemos porque cancelar sin anular la factura deja la contabilidad mal
+  const facturaViva = !!order.factura && !['ANULADA', 'RECHAZADA'].includes(order.factura.estado)
+  const hasBlockingFactura = facturaViva
 
   // Handlers de facturación
   const getFacturaBaseData = () => ({
@@ -731,16 +760,23 @@ const OrderDetailsModal = ({ open, onClose, order: orderProp }: OrderDetailsModa
   // Con la factura en estos estados el mismo endpoint emite una nueva que la reemplaza
   const refacturableStates = ['ANULADA', 'RECHAZADA']
 
+  // En tienda se factura al despachar (`sent`). Una venta web se factura sola
+  // al cobrarse, con cualquier medio: si eso fallo hay que poder reintentarlo,
+  // asi que ahi vale `paid` tambien
+  const estadoFacturable =
+    order.type === 'online' ? ['paid', 'sent'].includes(order.status) : order.status === 'sent'
+
   const canInvoice =
-    (order.status === 'sent' || (order.status === 'paid' && order.payment_type === 'card_online')) &&
-    (!order.factura || refacturableStates.includes(order.factura.estado)) &&
-    billingInfo
+    estadoFacturable && (!order.factura || refacturableStates.includes(order.factura.estado)) && billingInfo
 
   // Se puede anular solo si la factura está VALIDADA (no REVERTIDA, ya que la reversión es única)
   const canAnular = order.factura && order.factura.estado === 'VALIDADA'
 
-  // Solo se puede revertir si la factura está ANULADA y la orden no fue editada (cancelled_for_edit)
-  const canRevertir = order.factura && order.factura.estado === 'ANULADA' && order.status !== 'cancelled_for_edit'
+  // Revertir una anulacion: solo con la factura ANULADA. Desde el 04/12/2026
+  // vale tambien en una venta corregida (antes la factura anulada desaparecia
+  // de la venta y no habia desde donde revertirla). Si otra version de la
+  // venta ya tiene factura valida, el back responde 400 y se muestra
+  const canRevertir = order.factura && order.factura.estado === 'ANULADA'
 
   if (snackPack.length && !messageInfo) {
     setMessageInfo({ ...snackPack[0] })
@@ -754,7 +790,7 @@ const OrderDetailsModal = ({ open, onClose, order: orderProp }: OrderDetailsModa
     <Dialog open={open} onClose={onClose} maxWidth='lg' fullWidth scroll='paper'>
       <DialogTitle className='flex justify-between items-center pb-4'>
         <Typography variant='h4' component='span' className='font-semibold'>
-          Detalles de la Orden #{order.inherited_id || order.id}
+          Detalles de la Venta #{numeroDeVenta(order)}
         </Typography>
         <IconButton onClick={onClose} size='small'>
           <i className='tabler-x text-xl' />
@@ -790,6 +826,58 @@ const OrderDetailsModal = ({ open, onClose, order: orderProp }: OrderDetailsModa
 
           <OrderGeneralInfo order={order} />
 
+          {/* Corrección guardada sin cobrar: la venta sigue siendo la de antes
+              hasta que entre la diferencia. Si nadie la cobra, al vencer se
+              deshace sola y la venta vuelve a quedar como estaba */}
+          {order.pendingEdit && (
+            <Alert severity='warning' icon={<i className='tabler-edit' />}>
+              <AlertTitle>Corrección sin cobrar</AlertTitle>
+              <Typography variant='body2' className='block'>
+                La venta corregida queda en <strong>Bs {Number(order.pendingEdit.totalPrice).toFixed(2)}</strong> y
+                falta cobrarle <strong>Bs {Number(order.pendingEdit.amountDue).toFixed(2)}</strong> al cliente.
+                Mientras no se cobre, la venta vale la de antes.
+                {order.pendingEdit.expiresAt && ` Hay tiempo hasta ${formatDate(order.pendingEdit.expiresAt)}.`}
+                {' '}
+                Para cancelar la venta hay que deshacer la corrección primero.
+              </Typography>
+
+              {puedeOperarLaVenta && (
+                <Box className='flex flex-wrap gap-3' sx={{ mt: 3 }}>
+                  <Button
+                    variant='contained'
+                    color='warning'
+                    size='small'
+                    onClick={cobrarCorreccion}
+                    startIcon={<i className='tabler-cash' />}
+                  >
+                    Cobrar la diferencia
+                  </Button>
+                  <Button
+                    variant='outlined'
+                    color='secondary'
+                    size='small'
+                    onClick={deshacerCorreccion}
+                    disabled={cancelEditMutation.isPending}
+                    startIcon={
+                      cancelEditMutation.isPending ? <CircularProgress size={16} /> : <i className='tabler-arrow-back-up' />
+                    }
+                  >
+                    {cancelEditMutation.isPending ? 'Deshaciendo...' : 'Deshacer la corrección'}
+                  </Button>
+                </Box>
+              )}
+            </Alert>
+          )}
+
+          {/* Sin esto, el cajero no entiende por qué desaparecieron los
+              botones de corregir y cancelar */}
+          {plazoVencido && ['paid', 'sent'].includes(order.status) && (
+            <Alert severity='info'>
+              Esta venta ya no se puede corregir ni cancelar: el plazo venció
+              {ultimoDiaDePlazo ? ` el ${ultimoDiaDePlazo}` : ''}. El plazo se cambia en Configuración.
+            </Alert>
+          )}
+
           {order.billing && (
             <OrderCustomerData order={order} />
           )}
@@ -803,6 +891,66 @@ const OrderDetailsModal = ({ open, onClose, order: orderProp }: OrderDetailsModa
             setShowAnularConfirm={setShowAnularConfirm}
             setShowRevertirConfirm={setShowRevertirConfirm}
           />
+          )}
+
+          {/* Corregir una venta NO toca su factura: la de antes sigue siendo
+              válida y es la que corresponde entregar. Cambiarla es un trámite
+              en SIAT (anular + volver a facturar) que solo vale la pena si el
+              cliente la pide */}
+          {order.facturaDesactualizada && order.factura && (
+            <Alert severity='warning' icon={<i className='tabler-file-alert' />}>
+              <AlertTitle>La factura es de antes de la corrección</AlertTitle>
+
+              {order.factura.estado === 'ANULADA' ? (
+                <Typography variant='body2' className='block'>
+                  La factura N° {order.factura.numeroFactura} ya está anulada. Ahora hay que{' '}
+                  <strong>emitir la factura de la venta corregida</strong> acá abajo. Si al final no hacía falta
+                  cambiarla, se puede revertir la anulación mientras la venta no tenga otra factura.
+                </Typography>
+              ) : (
+                <>
+                  <Typography variant='body2' className='block'>
+                    La factura N° {order.factura.numeroFactura} sigue siendo válida, pero no refleja la venta como
+                    quedó después de corregirla. <strong>Solo si el cliente pide la factura corregida</strong>: hay
+                    que anular esta y volver a facturar.
+                  </Typography>
+
+                  {seVencioElPlazoParaAnular(order) ? (
+                    <Typography variant='body2' className='block' sx={{ mt: 2 }}>
+                      Ya no se puede: venció el plazo del SIN para anularla
+                      {ultimoDiaParaAnular(order) ? ` (${ultimoDiaParaAnular(order)})` : ''}. El cambio hay que
+                      tramitarlo ante el SIN; lo decide el contador.
+                    </Typography>
+                  ) : (
+                    <>
+                      {ultimoDiaParaAnular(order) && (
+                        <Typography variant='body2' className='block' sx={{ mt: 2 }}>
+                          Hay plazo hasta el <strong>{ultimoDiaParaAnular(order)}</strong>. Después, anularla ya no
+                          es posible.
+                        </Typography>
+                      )}
+
+                      {canAnular && (
+                        <Box sx={{ mt: 3 }}>
+                          <Button
+                            variant='contained'
+                            color='warning'
+                            size='small'
+                            onClick={() => setShowAnularConfirm(true)}
+                            startIcon={<i className='tabler-file-invoice' />}
+                          >
+                            Anular y volver a facturar
+                          </Button>
+                          <Typography variant='caption' color='text.secondary' sx={{ display: 'block', mt: 1 }}>
+                            Primero se anula esta factura; después, acá mismo, se emite la de la venta corregida.
+                          </Typography>
+                        </Box>
+                      )}
+                    </>
+                  )}
+                </>
+              )}
+            </Alert>
           )}
 
           {(getFedexTrackingNumber(order) || getFedexPdfUrl(order)) && (
@@ -1073,7 +1221,7 @@ const OrderDetailsModal = ({ open, onClose, order: orderProp }: OrderDetailsModa
                                 label='Tipo Documento *'
                                 onChange={e => handleTipoDocumentoChange(e.target.value as number)}
                               >
-                                {tiposDocumento.map(tipo => (
+                                {TIPOS_DOCUMENTO_IDENTIDAD.map(tipo => (
                                   <MenuItem key={tipo.codigoClasificador} value={tipo.codigoClasificador}>
                                     {tipo.descripcion}
                                   </MenuItem>
@@ -1278,20 +1426,9 @@ const OrderDetailsModal = ({ open, onClose, order: orderProp }: OrderDetailsModa
               variant='outlined'
               color='warning'
               onClick={handleEditOrder}
-              disabled={cancelForEditMutation.isPending}
-              startIcon={
-                cancelForEditMutation.isPending ? (
-                  <CircularProgress size={20} color='inherit' />
-                ) : (
-                  <i className='tabler-edit' />
-                )
-              }
+              startIcon={<i className='tabler-edit' />}
             >
-              {cancelForEditMutation.isPending
-                ? 'Preparando...'
-                : order.status === 'cancelled_for_edit'
-                  ? 'Seguir Editando'
-                  : 'Editar Orden'}
+              {order.status === 'cancelled_for_edit' ? 'Seguir editando' : 'Editar venta'}
             </Button>
           )}
 
@@ -1434,7 +1571,7 @@ const OrderDetailsModal = ({ open, onClose, order: orderProp }: OrderDetailsModa
         </DialogTitle>
         <DialogContent>
           <Typography>
-            ¿Estás seguro que deseas cancelar la orden #{order.inherited_id || order.id}? Esta acción no se puede
+            ¿Estás seguro que deseas cancelar la venta #{numeroDeVenta(order)}? Esta acción no se puede
             deshacer.
           </Typography>
 
@@ -1517,32 +1654,23 @@ const OrderDetailsModal = ({ open, onClose, order: orderProp }: OrderDetailsModa
         <DialogContent>
           <Typography>
             {order.status === 'cancelled_for_edit'
-              ? `¿Deseas continuar editando la orden ?`
-              : `¿Estás seguro que deseas editar la orden ? Podrás modificar los productos y cantidades.`}
+              ? 'Va a seguir editando esta venta en el punto de venta.'
+              : 'Va a corregir esta venta en el punto de venta. La venta queda intacta hasta que guarde los cambios.'}
           </Typography>
+
+          {/* Las dos reglas nuevas, antes de empezar: enterarse al guardar es
+              tarde, el cajero ya rearmó el carrito */}
+          <Alert severity='info' sx={{ mt: 3 }}>
+            Una corrección <strong>no puede quedar más barata</strong> que la venta original: lo ya cobrado no se
+            devuelve. Si queda más cara, al guardar se cobra <strong>solo la diferencia</strong>.
+          </Alert>
         </DialogContent>
         <DialogActions sx={{ p: 2, gap: 1 }}>
-          <Button
-            onClick={() => setShowEditConfirm(false)}
-            disabled={cancelForEditMutation.isPending}
-            variant='outlined'
-            fullWidth
-          >
-            No, Cancelar
+          <Button onClick={() => setShowEditConfirm(false)} variant='outlined' fullWidth>
+            No, volver
           </Button>
-          <Button
-            onClick={handleEditOrderConfirm}
-            color='warning'
-            variant='contained'
-            disabled={cancelForEditMutation.isPending}
-            startIcon={cancelForEditMutation.isPending ? <CircularProgress size={20} color='inherit' /> : null}
-            fullWidth
-          >
-            {cancelForEditMutation.isPending
-              ? 'Preparando...'
-              : order.status === 'cancelled_for_edit'
-                ? 'Sí, Continuar'
-                : 'Sí, Editar'}
+          <Button onClick={handleEditOrderConfirm} color='warning' variant='contained' fullWidth>
+            {order.status === 'cancelled_for_edit' ? 'Sí, continuar' : 'Sí, corregir'}
           </Button>
         </DialogActions>
       </Dialog>

@@ -5,6 +5,7 @@ import type {
   CartRequest,
   CreateOrderRequest,
   ConfirmOrderRequest,
+  OrderPaymentRequest,
   OrdersListParams,
   GenerateQRRequest,
   FacturarRequest,
@@ -148,7 +149,25 @@ export const useVerifyPayment = (paymentId: string, enabled: boolean = false) =>
   })
 }
 
-// Hook para cancelar orden y preparar para edición
+// Deshacer una edicion sin cobrar: cancela la replica pendiente y la venta
+// original vuelve como estaba
+export const useCancelEdit = () => {
+  return useMutation({
+    mutationFn: (orderId: number) => cartService.cancelEdit(orderId)
+  })
+}
+
+// El reparto del cobro de una venta pendiente (efectivo / tarjeta / QR y
+// gift card). Se puede repetir mientras no se confirme
+export const useSetOrderPayment = () => {
+  return useMutation({
+    mutationFn: ({ orderId, data }: { orderId: number; data: OrderPaymentRequest }) =>
+      cartService.setOrderPayment(orderId, data)
+  })
+}
+
+// OBSOLETO desde el 01/12/2026: el PATCH acepta la venta tal como esta. Se
+// deja porque el back sigue aceptando la ruta, pero no deberia usarse
 export const useCancelOrderForEdit = () => {
   return useMutation({
     mutationFn: (orderId: number) => cartService.cancelOrderForEdit(orderId),

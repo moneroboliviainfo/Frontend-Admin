@@ -220,9 +220,15 @@ GET /variants/branch-stock/product-color/:id?branchId= (A,S,M,C) → ídem, toda
 
 **Kardex** — cada fila trae: `quantity`, `location`, `type`, `user` (nombre
 de quién lo hizo — en una `venta`, quien creó la orden en tienda; `null` en
-ventas web y acciones del sistema), `orderId`, `stockTransferId`, `branchTransferId`,
+ventas web y acciones del sistema), `orderId`, `saleId`, `stockTransferId`, `branchTransferId`,
 `counterpartBranch` (`{ id, name }`, la otra sucursal de un traslado),
 `reason`.
+
+En una `venta`, **mostrá `saleId`** (el número de la venta), no `orderId`: si
+la venta se editó, la fila es de la réplica (`orderId` 120) y su número es el
+de la original (`saleId` 100). Después de una edición, la salida de la venta
+aparece con la **fecha de la edición**: la versión vieja devuelve su stock y la
+réplica lo vuelve a descontar al confirmarse ([19](19-payment-step-and-sale-edits.md) §6.8).
 
 | `type` | Qué es |
 |---|---|
@@ -376,7 +382,7 @@ GET /variants/dashboard/lowStock?branchId=        (sobre el TOTAL, depósito+pis
 GET /variants/export/exel                         (Excel, inventario general: depósito+piso de TODAS las tiendas, sin la bodega; ignora branchId)
 GET /variants/export/stock-critico?branchId=      (Excel, sobre el TOTAL; acepta la bodega)
 GET /variants/export/transactions/exel?branchId=  (Excel, kardex completo con usuario y ubicación; acepta la bodega)
-GET /variants/export/total-sales/exel?branchId=
+GET /variants/export/total-sales/exel?branchId=  (Excel, unidades vendidas por producto/color/talla: las mismas ventas que el Excel de ventas — sin canceladas, sin cobrar ni vencidas)
 ```
 Estos devuelven un archivo (`Content-Disposition: attachment`), no JSON —
 si tu frontend los consume, es para disparar una descarga, no para pintar
