@@ -182,10 +182,9 @@ const layoutFor = (size: LabelSize): LabelLayout => {
   }
 }
 
-// "PANTALÓN MONERO" → "Pantalón monero": se lee mejor que todo en mayusculas y
-// ocupa menos ancho. La talla no pasa por aca: XL, M o 28 van tal cual
-const sentenceCase = (text: string) =>
-  text ? text.charAt(0).toLocaleUpperCase('es') + text.slice(1).toLocaleLowerCase('es') : text
+// El color sale tal cual esta en el catalogo (mayusculas y minusculas). Antes
+// se pasaba a "Primera en mayuscula" para que ocupe menos ancho, pero pisaba lo
+// que el catalogo ya tenia bien escrito ("Azul Marino" → "Azul marino")
 
 // Los nombres vienen del catalogo: un "&" o un "<" romperia el armado de la hoja
 // (el formato POS no pasa por HTML: dibuja el texto tal cual en el canvas)
@@ -205,7 +204,7 @@ const labelParts = (label: VariantLabel, size: LabelSize) => {
 
   const detalles = `
     <div class="detalle">Talla: ${escapeText(label.sizeName)}</div>
-    <div class="detalle">Color: ${escapeText(sentenceCase(label.colorName))}</div>
+    <div class="detalle">Color: ${escapeText(label.colorName)}</div>
     <div class="id">${escapeText(label.sku || String(label.variantId))}</div>`
 
   const qr = `<img src="${label.qrDataUrl}" alt="" />`
@@ -728,7 +727,7 @@ const detalleLines = (
   const parrafo = layout.parrafo * DOTS_PER_MM
   const lines: DrawLine[] = []
 
-  for (const texto of [`Talla: ${label.sizeName}`, `Color: ${sentenceCase(label.colorName)}`]) {
+  for (const texto of [`Talla: ${label.sizeName}`, `Color: ${label.colorName}`]) {
     const wrapped = wrapLines(ctx, texto, detallePx, maxWidth, layout.detalleLineas)
 
     wrapped.forEach((text, i) => {
