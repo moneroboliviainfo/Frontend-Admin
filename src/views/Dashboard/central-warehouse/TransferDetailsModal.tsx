@@ -2,6 +2,8 @@
 
 import { useState } from 'react'
 
+import { useQueryClient } from '@tanstack/react-query'
+
 import Dialog from '@mui/material/Dialog'
 import DialogTitle from '@mui/material/DialogTitle'
 import DialogContent from '@mui/material/DialogContent'
@@ -21,7 +23,10 @@ import VariantQRModal from '@/views/Dashboard/products/add/components/VariantQRM
 import type { BranchTransfer, BranchTransferItem, ReviewOutcome } from '@/types/api/branchTransfer'
 import StageChip, { PendingReviewChip } from './StageChip'
 import RequestPurposeChip from './RequestPurposeChip'
+import { useUserRole } from '@/hooks/useUserRole'
+import { isBluetoothAvailable } from '@/utils/bluetoothPrinter'
 import { canDo, hasPendingReview, labelRowsOf, missingUnits, transferUnits } from './transfers'
+import { isPendingNotice, printPickingFromPc, printPickingFromPhone } from './pickingList'
 import { prendas, variantes } from './units'
 
 type Props = {
@@ -135,8 +140,13 @@ const TransferDetailsModal = ({ transfer, onClose, onAction }: Props) => {
   // del early return: son hooks
   const [qrTarget, setQrTarget] = useState<BranchTransferItem | null>(null)
   const [lote, setLote] = useState(false)
+  const queryClient = useQueryClient()
+  const { isAdminLike } = useUserRole()
 
   if (!transfer) return null
+
+  // Aviso por atender: la central imprime la lista para buscar en su bodega
+  const canPick = isAdminLike && isPendingNotice(transfer)
 
   const units = transferUnits(transfer)
   const pendingReview = hasPendingReview(transfer)
@@ -336,6 +346,23 @@ const TransferDetailsModal = ({ transfer, onClose, onAction }: Props) => {
       </DialogContent>
 
       <DialogActions>
+        {canPick && isBluetoothAvailable() && (
+          <Button
+            startIcon={<i className='tabler-bluetooth' />}
+            onClick={() => printPickingFromPhone(queryClient, transfer.id)}
+          >
+            Lista desde el celular
+          </Button>
+        )}
+        {canPick && (
+          <Button
+            variant='outlined'
+            startIcon={<i className='tabler-printer' />}
+            onClick={() => printPickingFromPc(queryClient, transfer.id)}
+          >
+            Imprimir lista de preparación
+          </Button>
+        )}
         {canLabel && (
           <Button startIcon={<i className='tabler-tags' />} onClick={() => setLote(true)}>
             Imprimir etiquetas

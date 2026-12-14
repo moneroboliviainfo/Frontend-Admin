@@ -236,7 +236,7 @@ const SuccessDialog: React.FC<SuccessDialogProps> = ({
 
   const handlePrintAgain = () => {
     if (facturaData) {
-      printInvoice(facturaData)
+      printInvoice(facturaData, orderData)
     }
   }
 

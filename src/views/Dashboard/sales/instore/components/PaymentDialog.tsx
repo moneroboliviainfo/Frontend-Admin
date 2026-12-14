@@ -20,7 +20,8 @@ import {
   Select,
   MenuItem,
   IconButton,
-  InputAdornment
+  InputAdornment,
+  Divider
 } from '@mui/material'
 import Grid from '@mui/material/Grid2'
 
@@ -288,6 +289,10 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
     ].filter(parte => parte.monto > 0)
   }, [orderData])
 
+  // Cobro combinado con una parte por QR: el QR es solo por esa parte
+  const qrPaid = Number(orderData?.qrPaid ?? 0)
+  const esCobroCombinado = repartoDelCobro.length > 1 && qrPaid > 0
+
   // Anticipo ya pagado al encargar el pedido (0 en una venta normal)
   const advanceApplied = parseFloat(repriceData?.advanceApplied || '0') || 0
 
@@ -323,6 +328,8 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
 
     return received - totalToPay
   }, [cashReceived, totalToPay])
+
+  const montoDelQr = esCobroCombinado ? qrPaid : totalToPay
 
   useEffect(() => {
     if (!open || selectedPayment !== 'cash') {
@@ -784,11 +791,37 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
                 <Typography variant='h6' sx={{ mt: 2, mb: 1, fontWeight: 'bold' }}>
                   Escanea para pagar
                 </Typography>
-                {/* Lo que se COBRA, no el total: con un anticipo aplicado el
-                    total incluye plata que el cliente ya pago */}
+                {/* Lo que cobra ESTE QR. En un cobro combinado el back genera el
+                    QR solo por la parte QR (qrPaid), no por el total: mostrar el
+                    total confundia al cliente y al cajero. En un pago solo por QR
+                    va lo que se COBRA (con anticipo, el total incluye plata ya pagada) */}
                 <Typography variant='h5' color='primary' fontWeight='bold'>
-                  {formatCurrency(totalToPay)}
+                  {formatCurrency(montoDelQr)}
                 </Typography>
+
+                {esCobroCombinado && (
+                  <Box sx={{ mt: 2, mx: 'auto', maxWidth: 280, textAlign: 'left' }}>
+                    {repartoDelCobro.map(parte => (
+                      <Box key={parte.nombre} className='flex justify-between'>
+                        <Typography variant='body2' fontWeight={parte.nombre === 'QR' ? 'bold' : undefined}>
+                          {parte.nombre === 'QR' ? 'QR (este código)' : `${parte.nombre} (en mostrador)`}
+                        </Typography>
+                        <Typography variant='body2' fontWeight={parte.nombre === 'QR' ? 'bold' : undefined}>
+                          {formatCurrency(parte.monto)}
+                        </Typography>
+                      </Box>
+                    ))}
+                    <Divider sx={{ my: 1 }} />
+                    <Box className='flex justify-between'>
+                      <Typography variant='body2' color='text.secondary'>
+                        Total a cobrar
+                      </Typography>
+                      <Typography variant='body2' color='text.secondary'>
+                        {formatCurrency(repartoDelCobro.reduce((sum, parte) => sum + parte.monto, 0))}
+                      </Typography>
+                    </Box>
+                  </Box>
+                )}
 
                 <Box sx={{ mt: 2 }}>
                   <CircularProgress size={24} />

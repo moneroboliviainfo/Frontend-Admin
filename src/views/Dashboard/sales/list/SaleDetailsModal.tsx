@@ -659,7 +659,7 @@ const OrderDetailsModal = ({ open, onClose, order: orderProp }: OrderDetailsModa
 
   const handlePrintInvoice = () => {
     if (facturaData) {
-      printInvoice(facturaData)
+      printInvoice(facturaData, order)
     } else if (order.factura) {
       // Convertir OrderFactura a Factura (convertir tipos y manejar nulls)
       const facturaForPrint: Factura = {
@@ -686,7 +686,7 @@ const OrderDetailsModal = ({ open, onClose, order: orderProp }: OrderDetailsModa
         }))
       }
 
-      printInvoice(facturaForPrint)
+      printInvoice(facturaForPrint, order)
     }
   }
 

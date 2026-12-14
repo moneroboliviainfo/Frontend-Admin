@@ -1,5 +1,6 @@
-import type { Factura } from '@/types/api/sales'
+import type { Factura, Order } from '@/types/api/sales'
 import { normalizeFactura } from './normalizeFactura'
+import { cobroDeFactura, descuentoDeLinea, totalesDeFactura } from './invoiceAmounts'
 
 // ============================================
 // Tipos de Web Bluetooth API
@@ -417,9 +418,12 @@ const generateQRCommand = (data: string): Uint8Array => {
   return combineBytes(modelCmd, sizeCmd, errorCmd, storeCmd, printCmd)
 }
 
-export const printInvoiceBluetooth = async (raw: Factura): Promise<void> => {
+// `order`: la venta facturada, para el detalle del cobro (ver invoiceAmounts)
+export const printInvoiceBluetooth = async (raw: Factura, order?: Order | null): Promise<void> => {
   // Decimales del back como numeros, detalles incluidos (ver normalizeFactura)
   const factura = normalizeFactura(raw)
+  const totales = totalesDeFactura(factura)
+  const cobro = cobroDeFactura(factura, order)
 
   if (!isBluetoothConnected()) {
     await connectBluetoothPrinter()
@@ -427,8 +431,9 @@ export const printInvoiceBluetooth = async (raw: Factura): Promise<void> => {
 
   const fechaEmision = formatDate(factura.fechaEmision)
   const horaEmision = formatTime(factura.fechaEmision)
-  const montoEnLetras = numeroALetras(factura.montoTotal)
-  const subtotal = factura.detalles.reduce((acc, item) => acc + item.subTotal, 0)
+
+  // "Son:" es lo que el cliente paga (con gift card, el total menos la tarjeta)
+  const montoEnLetras = numeroALetras(totales.montoAPagar)
 
   try {
     await writeToprinter(ESC_POS.INIT)
@@ -498,35 +503,47 @@ export const printInvoiceBluetooth = async (raw: Factura): Promise<void> => {
       await writeToprinter(ESC_POS.BOLD_OFF)
       await printLine(detalle.descripcion)
       await printLine(`UM: ${getUnidadMedidaLabel(detalle.unidadMedida)}`)
-      await printLine(`${detalle.cantidad.toFixed(2)} x ${detalle.precioUnitario.toFixed(2)} = ${detalle.subTotal.toFixed(2)}`)
 
-      if (detalle.montoDescuento && detalle.montoDescuento > 0) {
-        await printLine(`Desc: -${detalle.montoDescuento.toFixed(2)}`)
-      }
+      // Igual que la hoja: cantidad x precio - descuento = subtotal. Antes decia
+      // "2 x 100 = 180" con el descuento abajo, y la cuenta no cerraba
+      const descuento = descuentoDeLinea(detalle)
+
+      await printLine(
+        `${detalle.cantidad.toFixed(2)} x ${detalle.precioUnitario.toFixed(2)} - ${descuento.toFixed(2)} = ${detalle.subTotal.toFixed(2)}`
+      )
     }
 
     await writeToprinter(ESC_POS.LINE_SEPARATOR)
 
     // TOTALES
     await writeToprinter(ESC_POS.ALIGN_RIGHT)
-    await printLine(`SUBTOTAL Bs ${subtotal.toFixed(2)}`)
-    await printLine(`DESCUENTO Bs ${factura.descuentoAdicional.toFixed(2)}`)
+    await printLine(`SUBTOTAL Bs ${totales.subtotal.toFixed(2)}`)
+    await printLine(`DESCUENTO Bs ${totales.descuento.toFixed(2)}`)
     await writeToprinter(ESC_POS.BOLD_ON)
-    await printLine(`TOTAL Bs ${factura.montoTotal.toFixed(2)}`)
+    await printLine(`TOTAL Bs ${totales.total.toFixed(2)}`)
     await writeToprinter(ESC_POS.BOLD_OFF)
-
-    if (factura.montoGiftCard && factura.montoGiftCard > 0) {
-      await printLine(`GIFT CARD Bs ${factura.montoGiftCard.toFixed(2)}`)
-    }
+    await printLine(`(-) GIFT CARD Bs ${totales.giftCard.toFixed(2)}`)
 
     await writeToprinter(ESC_POS.BOLD_ON)
-    await printLine(`MONTO A PAGAR Bs ${factura.montoTotal.toFixed(2)}`)
-    await printLine(`BASE IVA Bs ${factura.montoTotalSujetoIva.toFixed(2)}`)
+    await printLine(`MONTO A PAGAR Bs ${totales.montoAPagar.toFixed(2)}`)
+    await printLine(`BASE IVA Bs ${totales.baseIva.toFixed(2)}`)
     await writeToprinter(ESC_POS.BOLD_OFF)
 
     // MONTO EN LETRAS
     await writeToprinter(ESC_POS.ALIGN_LEFT)
     await printLine(`Son: ${montoEnLetras} Bolivianos`)
+
+    // FORMA DE PAGO: cuanto entro por cada medio (solo si cierra con lo facturado)
+    if (cobro.length) {
+      await writeToprinter(ESC_POS.LINE_SEPARATOR)
+      await writeToprinter(ESC_POS.ALIGN_CENTER)
+      await printLine('FORMA DE PAGO')
+      await writeToprinter(ESC_POS.ALIGN_RIGHT)
+
+      for (const linea of cobro) {
+        await printLine(linea.monto === null ? linea.nombre : `${linea.nombre} Bs ${linea.monto.toFixed(2)}`)
+      }
+    }
 
     await writeToprinter(ESC_POS.LINE_SEPARATOR)
 

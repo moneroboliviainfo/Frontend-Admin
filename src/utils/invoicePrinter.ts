@@ -1,5 +1,6 @@
-import type { Factura } from '@/types/api/sales'
+import type { Factura, Order } from '@/types/api/sales'
 import { normalizeFactura } from './normalizeFactura'
+import { cobroDeFactura, descuentoDeLinea, totalesDeFactura } from './invoiceAmounts'
 
 // Convertir número a palabras en español boliviano
 const unidades = ['', 'UN', 'DOS', 'TRES', 'CUATRO', 'CINCO', 'SEIS', 'SIETE', 'OCHO', 'NUEVE']
@@ -279,19 +280,39 @@ const getUnidadMedidaLabel = (codigo: number): string => {
   return unidades[codigo] || 'UNIDAD'
 }
 
-export const generateInvoiceHTML = (factura: Factura): string => {
+// `order` es la venta facturada: de ahi sale cuanto se cobro con cada medio.
+// Opcional: sin ella (facturas manuales, listado SIAT) se usa el codigo de
+// metodo de pago de la factura (ver invoiceAmounts)
+export const generateInvoiceHTML = (factura: Factura, order?: Order | null): string => {
   const fechaEmision = formatDate(factura.fechaEmision)
   const horaEmision = formatTime(factura.fechaEmision)
-  const montoEnLetras = numeroALetras(factura.montoTotal)
+  const totales = totalesDeFactura(factura)
 
-  // Calcular subtotal de items
-  const subtotal = factura.detalles.reduce((acc, item) => acc + item.subTotal, 0)
+  // "Son:" es lo que el cliente paga: con gift card, el total menos lo de la tarjeta
+  const montoEnLetras = numeroALetras(totales.montoAPagar)
+  const cobro = cobroDeFactura(factura, order)
+
+  const cobroHTML = cobro.length
+    ? `
+      <div class="cobro-section">
+        <div class="cobro-title">FORMA DE PAGO</div>
+        ${cobro
+          .map(
+            linea =>
+              `<div class="total-row"><span class="total-label">${linea.nombre}${linea.monto === null ? '' : ' Bs'}</span><span class="total-value">${linea.monto === null ? '' : linea.monto.toFixed(2)}</span></div>`
+          )
+          .join('')}
+      </div>`
+    : ''
 
   // Generar HTML de detalles
   const detallesHTML = factura.detalles
     .map(detalle => {
-      const descuento = detalle.montoDescuento || 0
+      const descuento = descuentoDeLinea(detalle)
 
+      // Formato SIAT: cantidad X precio - descuento = subtotal de la linea. El
+      // descuento del producto va aca, en su linea, no en el DESCUENTO de abajo
+      // (ese es el descuento sobre toda la venta)
       return `
         <div class="detalle-item">
           <div class="detalle-producto">${detalle.codigoProducto} - ${detalle.descripcion}</div>
@@ -496,6 +517,18 @@ export const generateInvoiceHTML = (factura: Factura): string => {
           font-size: 12px;
         }
 
+        .cobro-section {
+          border-top: 1px dashed #000;
+          margin-top: 3px;
+          padding-top: 2px;
+        }
+
+        .cobro-title {
+          font-size: 11px;
+          text-align: center;
+          margin-bottom: 1px;
+        }
+
         .monto-letras {
           font-size: 11px;
           margin: 3px 0;
@@ -604,17 +637,19 @@ export const generateInvoiceHTML = (factura: Factura): string => {
       </div>
 
       <div class="totales">
-        <div class="total-row"><span class="total-label">SUBTOTAL Bs</span><span class="total-value">${subtotal.toFixed(2)}</span></div>
-        <div class="total-row"><span class="total-label">DESCUENTO Bs</span><span class="total-value">${factura.descuentoAdicional.toFixed(2)}</span></div>
-        <div class="total-row"><span class="total-label">TOTAL Bs</span><span class="total-value">${factura.montoTotal.toFixed(2)}</span></div>
-        <div class="total-row"><span class="total-label">MONTO GIFT CARD Bs</span><span class="total-value">${(factura.montoGiftCard || 0).toFixed(2)}</span></div>
-        <div class="total-row bold"><span class="total-label">MONTO A PAGAR Bs</span><span class="total-value">${factura.montoTotal.toFixed(2)}</span></div>
-        <div class="total-row bold"><span class="total-label">IMPORTE BASE CRÉDITO FISCAL Bs</span><span class="total-value">${factura.montoTotalSujetoIva.toFixed(2)}</span></div>
+        <div class="total-row"><span class="total-label">SUBTOTAL Bs</span><span class="total-value">${totales.subtotal.toFixed(2)}</span></div>
+        <div class="total-row"><span class="total-label">DESCUENTO Bs</span><span class="total-value">${totales.descuento.toFixed(2)}</span></div>
+        <div class="total-row"><span class="total-label">TOTAL Bs</span><span class="total-value">${totales.total.toFixed(2)}</span></div>
+        <div class="total-row"><span class="total-label">(-) MONTO GIFT CARD Bs</span><span class="total-value">${totales.giftCard.toFixed(2)}</span></div>
+        <div class="total-row bold"><span class="total-label">MONTO A PAGAR Bs</span><span class="total-value">${totales.montoAPagar.toFixed(2)}</span></div>
+        <div class="total-row bold"><span class="total-label">IMPORTE BASE CRÉDITO FISCAL Bs</span><span class="total-value">${totales.baseIva.toFixed(2)}</span></div>
       </div>
 
       <div class="monto-letras">
         Son: ${montoEnLetras} Bolivianos
       </div>
+
+      ${cobroHTML}
 
       <div class="leyenda-section">
         <div class="leyenda-title">
@@ -646,9 +681,9 @@ export const generateInvoiceHTML = (factura: Factura): string => {
   `
 }
 
-export const printInvoice = (factura: Factura): void => {
+export const printInvoice = (factura: Factura, order?: Order | null): void => {
   // Decimales del back como numeros, detalles incluidos (ver normalizeFactura)
-  const html = generateInvoiceHTML(normalizeFactura(factura))
+  const html = generateInvoiceHTML(normalizeFactura(factura), order)
 
   const width = 1200
   const height = 700
@@ -684,9 +719,9 @@ export const printInvoice = (factura: Factura): void => {
   }
 }
 
-export const openInvoicePreview = (factura: Factura): void => {
+export const openInvoicePreview = (factura: Factura, order?: Order | null): void => {
   // Decimales del back como numeros, detalles incluidos (ver normalizeFactura)
-  const html = generateInvoiceHTML(normalizeFactura(factura))
+  const html = generateInvoiceHTML(normalizeFactura(factura), order)
 
   const width = 1200
   const height = 700

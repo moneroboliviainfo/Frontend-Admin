@@ -8,6 +8,8 @@
 //   Comprobante          lo que la tienda contó al recibir; es el respaldo
 //                        contra la central si faltó algo
 //   Etiquetas            las de las prendas, para pegarlas al guardarlas
+//   Lista de preparación la de un aviso de reposición por atender: con ella se
+//                        recorre la bodega juntando lo que la tienda pidió
 //
 // Van en un menú y no como tres botones sueltos porque en la vista única la
 // fila ya tiene sus acciones; con seis íconos más no se entendería nada.
@@ -16,6 +18,8 @@
 // `filas` más abajo); si no hay ninguno, el botón no se dibuja.
 
 import { useState } from 'react'
+
+import { useQueryClient } from '@tanstack/react-query'
 
 import IconButton from '@mui/material/IconButton'
 import Menu from '@mui/material/Menu'
@@ -34,7 +38,9 @@ import {
 } from '@/utils/receptionReceipt'
 import { printDispatchNoteA4, printReceptionReceiptA4 } from '@/utils/a4Documents'
 import type { BranchTransfer } from '@/types/api/branchTransfer'
+import { useUserRole } from '@/hooks/useUserRole'
 import { dispatchNoteOf, labelRowsOf, receptionReceiptOf } from './transfers'
+import { isPendingNotice, printPickingFromPc, printPickingFromPhone } from './pickingList'
 
 type Props = {
   transfer: BranchTransfer
@@ -43,6 +49,8 @@ type Props = {
 const TransferPrintMenu = ({ transfer }: Props) => {
   const [anchor, setAnchor] = useState<null | HTMLElement>(null)
   const [etiquetas, setEtiquetas] = useState(false)
+  const queryClient = useQueryClient()
+  const { isAdminLike } = useUserRole()
 
   const cerrar = () => setAnchor(null)
 
@@ -62,7 +70,11 @@ const TransferPrintMenu = ({ transfer }: Props) => {
   const filas = remito ? labelRowsOf(transfer) : []
   const bluetooth = isBluetoothAvailable()
 
-  if (!remito && !comprobante && filas.length === 0) return null
+  // La lista es para la central: es la que busca en su bodega (y la unica que
+  // puede pedir el stock con la tienda destino)
+  const preparacion = isAdminLike && isPendingNotice(transfer)
+
+  if (!remito && !comprobante && !preparacion && filas.length === 0) return null
 
   return (
     <>
@@ -73,6 +85,29 @@ const TransferPrintMenu = ({ transfer }: Props) => {
       </Tooltip>
 
       <Menu anchorEl={anchor} open={!!anchor} onClose={cerrar}>
+        {preparacion && (
+          <MenuItem disabled sx={{ opacity: '1 !important', fontSize: '0.75rem' }}>
+            LISTA DE PREPARACIÓN
+          </MenuItem>
+        )}
+        {preparacion && (
+          <MenuItem onClick={hacer(() => printPickingFromPc(queryClient, transfer.id))}>
+            <ListItemIcon>
+              <i className='tabler-receipt' />
+            </ListItemIcon>
+            En rollo (desde la PC)
+          </MenuItem>
+        )}
+        {preparacion && bluetooth && (
+          <MenuItem onClick={hacer(() => printPickingFromPhone(queryClient, transfer.id))}>
+            <ListItemIcon>
+              <i className='tabler-bluetooth' />
+            </ListItemIcon>
+            En rollo (desde el celular)
+          </MenuItem>
+        )}
+        {preparacion && (remito || filas.length > 0) && <Divider />}
+
         {remito && (
           <MenuItem disabled sx={{ opacity: '1 !important', fontSize: '0.75rem' }}>
             REMITO {transfer.status === 'received' ? '(copia)' : ''}
