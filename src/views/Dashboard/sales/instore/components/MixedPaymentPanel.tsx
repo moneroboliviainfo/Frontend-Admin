@@ -55,6 +55,11 @@ const MixedPaymentPanel = ({ porCobrar, isLoading, onCobrar }: Props) => {
   const [giftCard, setGiftCard] = useState<GiftCard | null>(null)
   const [errorGiftCard, setErrorGiftCard] = useState('')
 
+  // Lo que el cajero escaneó o tecleó, guardado tal cual: es lo que se manda
+  // al cobrar. NO sirve el `code` que devuelve la búsqueda — al personal le
+  // llega enmascarado (`GC-****-9QXM`) y con eso el cobro no se aplica
+  const [codigoUsado, setCodigoUsado] = useState('')
+
   const buscarGiftCard = useGiftCardLookup()
 
   // La gift card cubre lo que alcance, hasta lo que falta cobrar
@@ -115,6 +120,7 @@ const MixedPaymentPanel = ({ porCobrar, isLoading, onCobrar }: Props) => {
       }
 
       setGiftCard(encontrada)
+      setCodigoUsado(codigo.trim())
     } catch (error: any) {
       setGiftCard(null)
       setErrorGiftCard(error?.response?.data?.message || 'No se encontró esa gift card')
@@ -124,6 +130,7 @@ const MixedPaymentPanel = ({ porCobrar, isLoading, onCobrar }: Props) => {
   const quitarGiftCard = () => {
     setGiftCard(null)
     setCodigo('')
+    setCodigoUsado('')
   }
 
   // Completa el que falta con lo que resta: el caso más común es "el resto en
@@ -191,13 +198,13 @@ const MixedPaymentPanel = ({ porCobrar, isLoading, onCobrar }: Props) => {
         <Box className='flex items-start gap-2' sx={{ mb: 3 }}>
           <CustomTextField
             fullWidth
-            label='Código'
-            placeholder='GC-7K3P-9QXM'
+            label='QR o código'
+            placeholder='Escaneá el QR o escribí GC-7K3P-9QXM'
             value={codigo}
             disabled={isLoading}
             error={!!errorGiftCard}
-            helperText={errorGiftCard}
-            onChange={e => setCodigo(e.target.value.toUpperCase())}
+            helperText={errorGiftCard || 'El lector pega el enlace del QR: no hace falta tocarlo'}
+            onChange={e => setCodigo(e.target.value)}
             onKeyDown={e => {
               if (e.key === 'Enter') buscar()
             }}
@@ -252,7 +259,7 @@ const MixedPaymentPanel = ({ porCobrar, isLoading, onCobrar }: Props) => {
         disabled={isLoading || restante !== 0}
         startIcon={isLoading ? <CircularProgress size={18} color='inherit' /> : <i className='tabler-cash' />}
         onClick={() =>
-          onCobrar(partes, giftCard?.code ? { code: giftCard.code, amount: montoGiftCard } : undefined)
+          onCobrar(partes, codigoUsado ? { code: codigoUsado, amount: montoGiftCard } : undefined)
         }
       >
         {isLoading ? 'Registrando...' : 'Cobrar'}

@@ -38,11 +38,14 @@ import { useBranchContext } from '@/contexts/BranchContext'
 import { useDeclareBranchScope } from '@/contexts/BranchScopeContext'
 import { useAppSettings } from '@/hooks/useAppSettings'
 import { useCancelGiftCard, useGiftCardLookup, useGiftCards } from '@/hooks/useGiftCards'
+import { useGiftCardTypes } from '@/hooks/useGiftCardTypes'
 import { useUserRole } from '@/hooks/useUserRole'
 import type { GiftCard, GiftCardStatus } from '@/types/api/giftCards'
 import GiftCardDetailsModal, { estadoDeLaGiftCard } from './GiftCardDetailsModal'
 import SellGiftCardDialog from './SellGiftCardDialog'
 import VoidGiftCardDialog from './VoidGiftCardDialog'
+import FixGiftCardEmailDialog from './FixGiftCardEmailDialog'
+import ExportGiftCardsDialog from './ExportGiftCardsDialog'
 
 const money = (valor: string | number | null | undefined) => `Bs ${Number(valor ?? 0).toFixed(2)}`
 
@@ -65,13 +68,18 @@ const GiftCardsTable = () => {
   const [pageSize, setPageSize] = useState(10)
   const [estado, setEstado] = useState<GiftCardStatus | 'all'>('all')
   const [canal, setCanal] = useState<'all' | 'in_store' | 'online'>('all')
+  const [typeId, setTypeId] = useState<number | 'all'>('all')
   const [busqueda, setBusqueda] = useState('')
 
   const [codigo, setCodigo] = useState('')
   const [detalle, setDetalle] = useState<GiftCard | null>(null)
+  const [corrigiendoCorreo, setCorrigiendoCorreo] = useState<GiftCard | null>(null)
   const [aAnular, setAAnular] = useState<GiftCard | null>(null)
   const [vendiendo, setVendiendo] = useState(false)
+  const [exportandoExcel, setExportando] = useState(false)
   const [snackbar, setSnackbar] = useState<{ message: string; severity: 'success' | 'error' } | null>(null)
+
+  const { data: tipos } = useGiftCardTypes()
 
   const buscarPorCodigo = useGiftCardLookup()
   const descartar = useCancelGiftCard()
@@ -87,6 +95,7 @@ const GiftCardsTable = () => {
     ...(busqueda ? { search: busqueda } : {}),
     ...(estado !== 'all' ? { status: estado } : {}),
     ...(canal !== 'all' ? { channel: canal } : {}),
+    ...(typeId !== 'all' ? { typeId } : {}),
     ...(branchId ? { branchId } : {})
   })
 
@@ -148,14 +157,20 @@ const GiftCardsTable = () => {
           </Box>
         )}
 
-        {/* Buscar con la tarjeta en la mano: el código completo encuentra la
-            gift card en cualquier sucursal y abre su detalle */}
+        {/* Buscar con la tarjeta del cliente a la vista: encuentra la gift
+            card en cualquier sucursal y abre su detalle.
+
+            El QR de la tarjeta lleva su ENLACE, no el código, y el back acepta
+            las tres cosas (código, enlace o token). Por eso el texto se manda
+            tal cual se escribió: un token distingue mayúsculas de minúsculas y
+            pasarlo a mayúsculas, como hacíamos antes, lo rompía */}
         <Box className='flex flex-wrap items-start gap-3' sx={{ px: 6, pb: 3 }}>
           <CustomTextField
-            label='Buscar por código'
-            placeholder='GC-7K3P-9QXM'
+            label='Buscar con el QR o el código'
+            placeholder='Escaneá el QR o escribí GC-7K3P-9QXM'
+            helperText='El lector pega el enlace del QR: no hace falta tocarlo'
             value={codigo}
-            onChange={e => setCodigo(e.target.value.toUpperCase())}
+            onChange={e => setCodigo(e.target.value)}
             onKeyDown={e => {
               if (e.key === 'Enter') abrirPorCodigo()
             }}
@@ -217,6 +232,35 @@ const GiftCardsTable = () => {
             <MenuItem value='in_store'>En tienda</MenuItem>
             <MenuItem value='online'>En la web</MenuItem>
           </CustomTextField>
+
+          {/* Se listan todos los tipos, también los apagados: una gift card
+              vendida con un tipo que después se apagó sigue existiendo */}
+          <CustomTextField
+            select
+            label='Tipo'
+            value={typeId}
+            onChange={e => {
+              setTypeId(e.target.value === 'all' ? 'all' : Number(e.target.value))
+              setPage(1)
+            }}
+            className='max-sm:is-full sm:is-[190px]'
+          >
+            <MenuItem value='all'>Todos</MenuItem>
+            {(tipos || []).map(tipo => (
+              <MenuItem key={tipo.id} value={tipo.id}>
+                {tipo.name}
+              </MenuItem>
+            ))}
+          </CustomTextField>
+
+          <Button
+            variant='outlined'
+            sx={{ mt: 0.5 }}
+            startIcon={<i className='tabler-file-spreadsheet' />}
+            onClick={() => setExportando(true)}
+          >
+            Excel
+          </Button>
         </Box>
 
         <Divider />
@@ -265,11 +309,19 @@ const GiftCardsTable = () => {
                         </Typography>
                         <Typography variant='caption' color='text.secondary'>
                           #{giftCard.id} · {giftCard.billing?.name || 'Sin nombre'}
+                          {giftCard.type?.name ? ` · ${giftCard.type.name}` : ''}
                         </Typography>
                       </td>
 
+                      {/* Lo cobrado, y debajo lo que la tarjeta vale de verdad
+                          cuando el tipo regaló un bono */}
                       <td>
                         <Typography variant='body2'>{money(giftCard.amount)}</Typography>
+                        {Number(giftCard.bonusAmount ?? 0) > 0 && (
+                          <Typography variant='caption' color='success.main'>
+                            vale {money(giftCard.value ?? giftCard.amount)}
+                          </Typography>
+                        )}
                       </td>
 
                       <td>
@@ -339,6 +391,7 @@ const GiftCardsTable = () => {
       <GiftCardDetailsModal
         giftCard={detalle}
         onClose={() => setDetalle(null)}
+        onFixEmail={giftCard => setCorrigiendoCorreo(giftCard)}
         onVoid={giftCard => {
           setDetalle(null)
           setAAnular(giftCard)
@@ -348,6 +401,24 @@ const GiftCardsTable = () => {
       />
 
       <VoidGiftCardDialog giftCard={aAnular} onClose={() => setAAnular(null)} showMessage={showMessage} />
+
+      <ExportGiftCardsDialog
+        open={exportandoExcel}
+        onClose={() => setExportando(false)}
+        filtros={{
+          ...(estado !== 'all' ? { status: estado } : {}),
+          ...(canal !== 'all' ? { channel: canal } : {}),
+          ...(typeId !== 'all' ? { typeId } : {}),
+          ...(branchId ? { branchId } : {})
+        }}
+        showMessage={showMessage}
+      />
+
+      <FixGiftCardEmailDialog
+        giftCard={corrigiendoCorreo}
+        onClose={() => setCorrigiendoCorreo(null)}
+        showMessage={showMessage}
+      />
 
       <Snackbar
         open={!!snackbar}

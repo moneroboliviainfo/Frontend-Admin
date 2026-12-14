@@ -191,13 +191,19 @@ hacer ahora (ya filtradas por rol y sucursal).
 
 | Endpoint | Roles | Nota |
 |---|---|---|
+| `GET /gift-card-types` / `:id` | A, S, M, C | catálogo de tipos (el POS elige uno al vender) |
+| `POST /gift-card-types` / `PATCH /gift-card-types/:id` | A, S | configurar los tipos |
+| `POST /gift-card-types/preview` | A, S | vista previa de la imagen de la tarjeta (no guarda nada) |
 | `POST /gift-cards` | M, C | vender en tienda (caja abierta) |
 | `POST /payments/generate-qr/gift-card/:id` | M, C | QR de una vendida en su sucursal |
-| `POST /gift-cards/lookup` | A, S, M, C | buscar por código (cualquier sucursal) |
+| `POST /gift-cards/lookup` | A, S, M, C | buscar por QR escaneado o código (cualquier sucursal); el código sale enmascarado para todo el personal |
 | `GET /gift-cards` | A, S, M, C | M/C solo su sucursal; A/S `?branchId=` o todas |
+| `GET /gift-cards/export/exel` | A, S, M, C | Excel de gift cards; mismo alcance que el listado |
 | `GET /gift-cards/:id` | A, S, M, C | M/C solo su sucursal (otra → `404`) |
 | `POST /gift-cards/:id/cancel` | M, C | descartar una sin pagar de su sucursal |
-| `POST /gift-cards/:id/void` | M, C | anular y devolver en efectivo (cualquier tienda, con el código) |
+| `POST /gift-cards/:id/void` | M, C | anular y devolver en efectivo (cualquier tienda, escaneando su QR o con el código) |
+| `POST /gift-cards/:id/resend` | A, S, M, C | reenviar la tarjeta al mismo correo; M/C solo de su sucursal |
+| `PATCH /gift-cards/:id/email` | A, S | corregir el correo (con nota) y reenviarla |
 | `POST /gift-cards/:id/facturar(-contingencia)` | A, S, M, C | reintentar la factura de emisión; M/C solo su sucursal |
 
 Usarla para pagar va en `PUT /orders/:id/payment` (M, C). Detalle en
@@ -274,6 +280,8 @@ outfits, places, branches, customers* — este último es `@Auth()` customer),
 ### Solo customer autenticado (`@Auth()`)
 
 `addresses/*`, `web-page/customers/*`, `web-page/orders/online`,
+`PUT web-page/orders/:id/payment` (solo la orden del mismo cliente / sesión de
+invitado; límite de intentos por IP),
 `web-page/gift-cards` (comprar, listar, detalle, `:id/cancel`),
 `POST /payments/generate-qr/web-gift-card/:id`,
 `POST /payments/card/gift-card/checkout-params` (token de cliente o de

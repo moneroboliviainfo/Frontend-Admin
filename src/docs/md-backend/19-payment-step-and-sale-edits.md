@@ -93,6 +93,7 @@ Respuesta:
   "totalPrice": "300.00",
   "advanceApplied": "0.00",
   "giftCardApplied": "50.00",
+  "giftCardBonus": "0.00",       // de giftCardApplied, lo que es bono de la gift card (18 §10.1)
   "cashPaid": "100.00", "cardPaid": "0.00", "qrPaid": "150.00",
   "payment_type": "mixed",
   "paymentMethods": ["cash", "qr", "giftCard"],
@@ -372,6 +373,7 @@ réplica por cada edición. El backend la muestra como **una sola venta**:
 | **Factura** | Editar **no toca la factura**: la venta muestra la de antes de la edición con **`facturaDesactualizada: true`** (cualquier edición). Solo si el cliente pide la factura nueva: anular la vieja y facturar la versión vigente ([07](07-branches-daily-cash-billing.md) "Factura de una venta editada") |
 | **Cancelar la venta durante una edición** | `POST /orders/cancel/:id` sobre la venta `cancelled_for_edit` (la fila con `pendingEdit`) → `409 La venta #N tiene una edición en curso: cóbrala o cancela la edición (POST /orders/N/cancel-edit) antes de cancelar la venta`. Primero `cancel-edit`, después cancelar |
 | **Plazo** | Editar o cancelar una venta cobrada, solo hasta `editableUntil` (`saleEditDays`, §6.0); cobrar o deshacer una edición ya empezada, siempre |
+| **Cancelar una venta facturada** | `POST /orders/cancel/:id` → `409 La venta #N tiene la factura N° X (…): anúlala primero…` mientras **alguna versión** tenga una factura viva (no `ANULADA`/`RECHAZADA`). Primero anular la factura, después cancelar; con una `REVERTIDA` no se puede cancelar. **Editar no lo pide** (editar nunca toca la factura) |
 | **Mensajes de error** | Nombran la venta por su número: "La venta #100 …", y la réplica sin cobrar como **"La edición de la venta #100 …"** (cobrar, confirmar, QR, cancelar la edición). El cierre de caja la lista como `#100 (edición)`. Mostrarlos tal cual |
 | **Otros lugares con una orden** | Kardex: `saleId` ([06](06-inventory-and-warehouse.md)). Consumos de una gift card: `order.saleId`, `order.saleStatus` y `counted` ([18](18-gift-cards.md) §3). Venta de retiro de un pedido: `pickupOrder.inherited_id` ([13](13-prepaid-branch-requests.md)) |
 
@@ -384,6 +386,7 @@ diferencia se cobra por QR (réplica #120).
   "id": 120, "inherited_id": 100, "edited": true, "status": "sent",
   "totalPrice": "350.00",
   "cashPaid": "300.00", "cardPaid": "0.00", "qrPaid": "50.00", "giftCardApplied": "0.00",
+  "giftCardBonus": "0.00",       // sumado en toda la venta, como giftCardApplied
   "paymentMethods": ["cash", "qr"], "payment_type": "mixed",
   "editCredit": "300.00", "pendingEdit": null
 }
@@ -414,6 +417,10 @@ cambian (cada versión cuenta su plata en su caja, §6.3).
   - No lista ventas `pending` (sin cobrar no es venta; así una edición sin
     cobrar no aparece como otra venta).
   - "Tipo Pago" muestra los medios unidos (`cash + qr + giftCard`).
+  - Cada venta trae, desde la columna I, **Efectivo / Tarjeta / QR / Gift
+    card / Anticipo**: lo cobrado con cada medio en toda la venta (una
+    editada, sumando sus versiones), sin el envío; suman el "Total" de la
+    venta. Tarjeta = datáfono (venta `in_store`) o tarjeta web (`online`).
   - Los totales son **lo cobrado en el período, en el día en que entró**
     (cuadran con las cajas): "TOTAL EFECTIVO", "TOTAL QR", "TOTAL TARJETA
     (POS)", "TOTAL TARJETA ONLINE", más filas nuevas **"TOTAL GIFT CARD"** y

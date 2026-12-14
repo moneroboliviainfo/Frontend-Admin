@@ -78,6 +78,28 @@ export interface GiftCard {
   // La factura de emision COMPLETA (detalles incluidos), igual que la de una
   // venta: se imprime con los mismos impresores. Solo viene en el detalle por
   // id; en el listado puede venir resumida
+  // El tipo con el que se vendio y el regalo
+  type?: { id: number; name: string } | null
+  recipientName?: string | null
+  senderName?: string | null
+  message?: string | null
+
+  // A donde se mando la tarjeta, y el rastro de una correccion de correo
+  // (solo ADMIN/SUPERVISOR pueden corregirlo, con nota)
+  email?: string | null
+  previousEmail?: string | null
+  emailUpdatedAt?: string | null
+  emailUpdatedBy?: { id: number; name: string } | null
+  emailUpdateNote?: string | null
+
+  // El bono de regalo: `value` = amount + bonusAmount, y el saldo sale de ahi.
+  // Mientras espera el pago de un bono sorpresa, `bonusAmount` es "0.00" y el
+  // rango viene en bonusMin/bonusMax
+  bonusAmount?: string | null
+  bonusMin?: string | null
+  bonusMax?: string | null
+  value?: string | null
+
   factura?: OrderFactura | null
   redemptions?: GiftCardRedemption[]
 }
@@ -90,7 +112,13 @@ export interface GiftCardLookupRequest {
 // Vender en tienda. `billing.name` es obligatorio: la factura de emision se
 // emite sola y sin nombre no saldria
 export interface CreateGiftCardRequest {
-  amount: number
+
+  // El tipo del catalogo decide cuanto vale: es obligatorio desde el 09/12/2026
+  typeId: number
+
+  // Solo en un tipo de monto libre. En uno de monto fijo NO se manda
+  amount?: number
+
   payment_type: 'cash' | 'card' | 'qr'
   billing: {
     ci: string
@@ -100,6 +128,17 @@ export interface CreateGiftCardRequest {
     phone?: string
     complemento?: string
   }
+
+  // OBLIGATORIO: la tarjeta se entrega SOLO por correo, no hay nada que
+  // imprimir ni dictar. Si se tipea mal le llega a otra persona y solo
+  // ADMIN/SUPERVISOR pueden corregirlo
+  email: string
+
+  // El regalo: para quien es, de parte de quien y el mensaje que se dibuja en
+  // la tarjeta (60 / 60 / 150 caracteres)
+  recipientName?: string
+  senderName?: string
+  message?: string
 }
 
 export interface GiftCardListParams {
@@ -117,6 +156,16 @@ export interface GiftCardListParams {
   channel?: 'in_store' | 'online'
   issuedById?: number
   voidedById?: number
+
+  // El tipo del catalogo con el que se vendio (doc 18 §10)
+  typeId?: number
+}
+
+// El Excel acepta los mismos filtros del listado mas el rango de fechas, que
+// se aplica sobre la FECHA DE VENTA
+export interface GiftCardExportParams extends GiftCardListParams {
+  startDate?: string
+  endDate?: string
 }
 
 export interface GiftCardListResponse {

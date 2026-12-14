@@ -231,6 +231,70 @@ envío en FedEx se cancela solo; si aun así llega un pago con tarjeta, el backe
 crea otro envío (el `trackingCode` cambia). El correo de confirmación de pago muestra la
 dirección de destino de FedEx y un botón de rastreo.
 
+### Paso de pago web: gift card y cambio de medio (opcional, nuevo 2026-12-09)
+
+Con la orden ya creada (en QR, el default), el cliente puede **aplicar una gift
+card** y **elegir QR o tarjeta** para el resto, las veces que quiera mientras la
+orden siga `PENDING` y sin vencer. Si no se usa, el checkout funciona como hasta
+ahora.
+
+```
+PUT /web-page/orders/:id/payment
+Authorization: Bearer <el mismo token con que se creó la orden>
+{ "method": "qr" | "card_online", "giftCard?": { "code": "GC-AB12-CD34", "amount?": 100 } }   // code: el código (o el enlace de la tarjeta)
+
+→ { "id": 50, "status": "pending", "totalPrice": "480.00", "shipment_price": "30.00",
+    "giftCardApplied": "300.00", "giftCardBonus": "0.00",   // giftCardBonus: la parte de bono (solo informativo)
+    "qrPaid": "180.00", "cardPaid": "0.00",
+    "payment_type": "qr", "paymentMethods": ["qr", "giftCard"],
+    "expiresAt": "...", "nextStep": "qr", "voidedQrIds": [] }
+```
+
+- **Cada llamada reemplaza el pago entero.** Sin `giftCard` la orden queda sin
+  gift card (sirve para sacarla). Sin `amount`, la gift card aplica todo lo que
+  alcance; con `amount`, solo eso (400 si supera su saldo o las prendas).
+- **La gift card no baja el precio**: `totalPrice` sigue igual (la factura sale
+  por el total). Mostrá total, "Gift card −`giftCardApplied`" y "A pagar"
+  (`qrPaid` o `cardPaid`).
+- **La gift card no paga el envío** (lo indicó el contador): cubre como máximo
+  las prendas y el envío va siempre por QR o tarjeta. Con envío, `done` nunca
+  sale: siempre queda al menos el envío por pagar. Un `amount` mayor que las
+  prendas → `400 El monto de la gift card (Bs X) supera lo que se puede pagar
+  con gift card (las prendas: el envío se paga con QR o tarjeta) (Bs Y)`.
+- **`nextStep`**:
+
+  | `nextStep` | Qué hacer |
+  |---|---|
+  | `qr` | `POST /payments/generate-qr` (cobra `qrPaid`) y pollear como siempre |
+  | `card` | `POST /payments/card/checkout-params` (firma `cardPaid`) |
+  | `done` | Nada: la gift card pagó todo (solo sin envío), la orden ya está `paid` (correo y factura salen solos). Ir a "compra confirmada" |
+
+- **Solo desde QR.** Elegir `card_online` es **definitivo**: después, este
+  endpoint da `409 … ya se paga con tarjeta: su pago no se puede cambiar`
+  (Cybersource no deja retirar un cobro ya firmado). Así que **pedí el código de
+  la gift card antes de pasar a tarjeta**. Una orden creada directo con
+  `payment_type: card_online` tampoco puede usar gift card. Si el banco rechaza
+  la tarjeta, el cliente puede reintentar con otra; para pagar con QR tiene que
+  cancelar la orden y crearla de nuevo.
+- **QR ya generado**: si el monto QR cambia (o pasa a tarjeta), el backend anula
+  en BNB los QR generados y los devuelve en `voidedQrIds`: dejá de mostrarlos y,
+  si sigue en QR, generá otro. Si uno ya se pagó → `409 … ya se pagó`; si BNB no
+  responde → `409 … vuelve a intentarlo` (nada cambió).
+- **`giftCard.code`** acepta el código (`GC-AB12-CD34`, sin importar
+  mayúsculas, guiones o espacios), el enlace de la tarjeta pegado o su token.
+  Si el cliente llega desde la página de su tarjeta con `?giftCard=<token>`
+  (botón sugerido en el doc 18 §9), mandá ese token y no le pidas que escriba.
+- **Errores del código**: `400 Código de gift card inválido` (no existe, sin
+  pagar, anulada o descartada: el mensaje es el mismo a propósito);
+  `409 La gift card está vencida`; `409 La gift card no tiene saldo`.
+- **Límite de intentos**: 10 por minuto y 60 por hora **por IP** →
+  `429 Demasiados intentos: espera un momento y vuelve a intentarlo`. Validá el
+  formato `GC-XXXX-XXXX` en el front antes de llamar.
+- `404 La venta #N no existe, no está pendiente o ya venció`: orden de otro
+  cliente / otra sesión de invitado, ya pagada, cancelada o vencida.
+- El saldo de la gift card queda apartado mientras la orden está pendiente; si
+  la orden vence o el cliente la cancela, vuelve solo.
+
 ## Pago QR (BNB)
 
 ```
@@ -292,8 +356,10 @@ POST /payments/card/checkout-params     # público
 - `409`: por ese tope quedan menos de 5 minutos, no se firma. Mostrá "Se agotó el
   tiempo para pagar" y volvé a armar la compra. `404`: la orden venció o ya no está
   `PENDING`.
-- El **monto y la moneda los calcula el backend** desde `order.totalPrice` —
-  el frontend nunca los manda (evita pagar de menos).
+- El **monto y la moneda los calcula el backend** desde `order.cardPaid` (el
+  total con envío menos la gift card, si se aplicó una) — el frontend nunca los
+  manda (evita pagar de menos). `404` también si no queda nada por cobrar con
+  tarjeta.
 - `cardFirst4` es opcional, solo para que la factura SIAT muestre los
   primeros 4 dígitos; no es dato sensible completo.
 - Después de pagar en Cybersource, el navegador del cliente es
@@ -314,7 +380,10 @@ POST /payments/card/checkout-params     # público
 - **Un pago aprobado que llega con la orden vencida se confirma igual** (`confirmed`,
   la orden pasa de `expired` a `paid`), aunque no quede stock: el dinero ya se cobró.
   El staff consigue la prenda ([05](05-orders-lifecycle-and-pos.md) "Despachar un
-  pedido online"). El cliente no ve ninguna diferencia.
+  pedido online"). El cliente no ve ninguna diferencia. Si la orden tenía gift
+  card y en ese rato su saldo se gastó (o se anuló), se aplica lo que le quede y
+  lo que faltó queda en `giftCardShortfall` (staff): el personal lo cobra o lo
+  absorbe.
 - Hay también un webhook servidor-a-servidor (`/payments/card/webhook`) que
   hace lo mismo de forma idempotente — no lo llama el frontend.
 
@@ -332,6 +401,9 @@ POST /orders/reprice { items, type: online, branchId }   (revisar totales antes 
 [internacional] POST /shipping/rates → fedexShippingToken + servicios
         ↓
 POST /web-page/orders/online { ..., branchId } (crear orden PENDING, reserva stock)
+        ↓
+[opcional] PUT /web-page/orders/:id/payment   (gift card y/o QR ↔ tarjeta → nextStep;
+                                               done = ya pagada con la gift card)
         ↓
 QR: generate-qr + poll verify/:id   |   Card: checkout-params + POST a Cybersource + redirect callback
         ↓

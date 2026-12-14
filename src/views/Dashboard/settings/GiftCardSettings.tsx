@@ -39,7 +39,6 @@ const GiftCardSettings = ({ showMessage }: Props) => {
   const [enabled, setEnabled] = useState(false)
   const [noVence, setNoVence] = useState(false)
   const [meses, setMeses] = useState('')
-  const [minimo, setMinimo] = useState('')
   const [codigoSin, setCodigoSin] = useState('')
   const [unidad, setUnidad] = useState('')
 
@@ -49,16 +48,13 @@ const GiftCardSettings = ({ showMessage }: Props) => {
     setEnabled(!!data.giftCardsEnabled)
     setNoVence(data.giftCardValidityMonths === null)
     setMeses(data.giftCardValidityMonths === null ? '' : String(data.giftCardValidityMonths))
-    setMinimo(String(Number(data.giftCardMinAmount ?? 0)))
     setCodigoSin(data.giftCardCodigoProductoSin === null ? '' : String(data.giftCardCodigoProductoSin))
     setUnidad(data.giftCardUnidadMedida === null ? '' : String(data.giftCardUnidadMedida))
   }, [data])
 
   const mesesNum = parseInt(meses, 10)
-  const minimoNum = parseFloat(minimo)
 
   const mesesError = !noVence && (!meses.trim() || isNaN(mesesNum) || mesesNum < 1 || mesesNum > 120)
-  const minimoError = !minimo.trim() || isNaN(minimoNum) || minimoNum <= 0
 
   // Sin los dos códigos la venta falla aunque esté encendida: se avisa acá
   const faltanCodigos = !codigoSin.trim() || !unidad.trim()
@@ -68,7 +64,6 @@ const GiftCardSettings = ({ showMessage }: Props) => {
       await updateSettings.mutateAsync({
         giftCardsEnabled: enabled,
         giftCardValidityMonths: noVence ? null : mesesNum,
-        giftCardMinAmount: minimoNum,
         giftCardCodigoProductoSin: codigoSin.trim() ? parseInt(codigoSin, 10) : null,
         giftCardUnidadMedida: unidad.trim() ? parseInt(unidad, 10) : null
       })
@@ -114,18 +109,9 @@ const GiftCardSettings = ({ showMessage }: Props) => {
               </Alert>
             )}
 
-            <Box>
-              <CustomTextField
-                fullWidth
-                label='Monto mínimo (Bs)'
-                value={minimo}
-                error={minimoError}
-                onChange={e => setMinimo(e.target.value.replace(/[^0-9.]/g, ''))}
-              />
-              <Typography variant='caption' color='text.secondary'>
-                Lo menos que se puede cargar en una gift card. No hay máximo.
-              </Typography>
-            </Box>
+            {/* El monto mínimo salió de acá el 09/12/2026: ahora cada tipo
+                de gift card trae el suyo (fijo, o un rango). Se configura en
+                "Tipos de gift card" */}
 
             <Box>
               <FormControlLabel
@@ -186,7 +172,7 @@ const GiftCardSettings = ({ showMessage }: Props) => {
               <Button
                 variant='contained'
                 onClick={guardar}
-                disabled={updateSettings.isPending || mesesError || minimoError}
+                disabled={updateSettings.isPending || mesesError}
                 startIcon={
                   updateSettings.isPending ? <CircularProgress size={16} /> : <i className='tabler-device-floppy' />
                 }

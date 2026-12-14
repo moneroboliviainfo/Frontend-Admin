@@ -22,7 +22,7 @@ import CircularProgress from '@mui/material/CircularProgress'
 import tableStyles from '@core/styles/table.module.css'
 import { getEstadoLabel } from '@/views/Dashboard/sales/list/components/orderFormatters'
 import FacturaPrintMenu from '@/components/facturas/FacturaPrintMenu'
-import { useFacturarGiftCard, useGiftCard } from '@/hooks/useGiftCards'
+import { useFacturarGiftCard, useGiftCard, useResendGiftCard } from '@/hooks/useGiftCards'
 import { useUserRole } from '@/hooks/useUserRole'
 import type { GiftCard } from '@/types/api/giftCards'
 
@@ -31,6 +31,7 @@ type Props = {
   onClose: () => void
   onVoid: (giftCard: GiftCard) => void
   onCancel: (giftCard: GiftCard) => void
+  onFixEmail: (giftCard: GiftCard) => void
   showMessage: (message: string, severity: 'success' | 'error') => void
 }
 
@@ -65,8 +66,9 @@ const Fila = ({ etiqueta, children }: { etiqueta: string; children: React.ReactN
   </Box>
 )
 
-const GiftCardDetailsModal = ({ giftCard: fila, onClose, onVoid, onCancel, showMessage }: Props) => {
+const GiftCardDetailsModal = ({ giftCard: fila, onClose, onVoid, onCancel, onFixEmail, showMessage }: Props) => {
   const facturar = useFacturarGiftCard()
+  const reenviar = useResendGiftCard()
   const { isAdminLike } = useUserRole()
 
   // La fila del listado no trae `redemptions` ni el código completo: eso solo
@@ -94,6 +96,16 @@ const GiftCardDetailsModal = ({ giftCard: fila, onClose, onVoid, onCancel, showM
   // el back (un consumo reemplazado, o la venta cancelada o vencida)
   const consumos = giftCard.redemptions || []
 
+  const reenviarla = async () => {
+    try {
+      const respuesta = await reenviar.mutateAsync(giftCard.id)
+
+      showMessage(`Gift card reenviada a ${respuesta.sentTo}`, 'success')
+    } catch (error: any) {
+      showMessage(error?.response?.data?.message || 'No se pudo reenviar la gift card', 'error')
+    }
+  }
+
   const reintentarFactura = async (contingencia: boolean) => {
     try {
       await facturar.mutateAsync({ id: giftCard.id, contingencia })
@@ -118,22 +130,79 @@ const GiftCardDetailsModal = ({ giftCard: fila, onClose, onVoid, onCancel, showM
       </DialogTitle>
 
       <DialogContent>
-        {/* El código completo solo lo ve quien puede: si llega enmascarado,
-            mostrarlo así es lo correcto */}
-        <Box sx={{ p: 3, mb: 4, textAlign: 'center', bgcolor: 'action.hover', borderRadius: 1 }}>
-          <Typography variant='h5' fontWeight='bold' letterSpacing={2}>
-            {giftCard.code || giftCard.maskedCode || 'Sin código todavía'}
+        {/* Lo que importa acá es A DÓNDE se envió, no el código: el personal
+            nunca lo ve completo (llega `GC-****-9QXM`) y el cliente lo tiene
+            en su correo. Por eso el recuadro grande es el correo */}
+        <Box sx={{ p: 3, mb: 4, bgcolor: 'action.hover', borderRadius: 1 }}>
+          <Typography variant='caption' color='text.secondary'>
+            {giftCard.status === 'pending_payment' ? 'Se enviará a' : 'Enviada a'}
+          </Typography>
+          <Typography variant='h6' fontWeight='bold' sx={{ wordBreak: 'break-all' }}>
+            {giftCard.email || 'Sin correo'}
           </Typography>
           <Typography variant='caption' color='text.secondary'>
+            {giftCard.maskedCode || giftCard.code || 'Sin código todavía'}
             {giftCard.status === 'pending_payment'
-              ? 'El código aparece cuando se paga'
+              ? ' · se envía cuando se pague'
               : vence
-                ? `Vence el ${vence}`
-                : 'No vence'}
+                ? ` · vence el ${vence}`
+                : ' · no vence'}
           </Typography>
+
+          {/* Reenviar es de todos los roles; corregir la dirección, solo de
+              admin y supervisor (si el cajero pudiera, podría mandársela a él) */}
+          <Box className='flex flex-wrap gap-2' sx={{ mt: 3 }}>
+            {giftCard.status === 'active' && !!giftCard.email && (
+              <Button
+                size='small'
+                variant='outlined'
+                disabled={reenviar.isPending}
+                startIcon={reenviar.isPending ? <CircularProgress size={14} /> : <i className='tabler-mail-forward' />}
+                onClick={reenviarla}
+              >
+                {reenviar.isPending ? 'Reenviando...' : 'Reenviar'}
+              </Button>
+            )}
+
+            {isAdminLike && ['active', 'pending_payment'].includes(giftCard.status) && (
+              <Button size='small' startIcon={<i className='tabler-mail-cog' />} onClick={() => onFixEmail(giftCard)}>
+                Corregir correo
+              </Button>
+            )}
+          </Box>
         </Box>
 
-        <Fila etiqueta='Monto'>{money(giftCard.amount)}</Fila>
+        {/* El rastro de un correo corregido: quién, cuándo y por qué */}
+        {giftCard.emailUpdatedAt && (
+          <Alert severity='info' sx={{ mb: 4 }}>
+            Correo corregido por {giftCard.emailUpdatedBy?.name || 'alguien'} el{' '}
+            {formatDate(giftCard.emailUpdatedAt)}
+            {giftCard.previousEmail ? ` (antes: ${giftCard.previousEmail})` : ''}.
+            {giftCard.emailUpdateNote ? ` “${giftCard.emailUpdateNote}”` : ''}
+          </Alert>
+        )}
+
+        <Fila etiqueta='Tipo'>{giftCard.type?.name || '—'}</Fila>
+        <Fila etiqueta='Monto cobrado'>{money(giftCard.amount)}</Fila>
+
+        {/* El bono es lo que la tienda regala: no se cobró ni se facturó, pero
+            se puede gastar igual */}
+        {Number(giftCard.bonusAmount ?? 0) > 0 && (
+          <>
+            <Fila etiqueta='Bono de regalo'>+{money(giftCard.bonusAmount)}</Fila>
+            <Fila etiqueta='Vale'>
+              <strong>{money(giftCard.value ?? giftCard.amount)}</strong>
+            </Fila>
+          </>
+        )}
+
+        {/* Mientras espera el pago, un bono sorpresa todavía no se sorteó */}
+        {giftCard.status === 'pending_payment' && giftCard.bonusMin && giftCard.bonusMax && (
+          <Fila etiqueta='Bono sorpresa'>
+            entre {money(giftCard.bonusMin)} y {money(giftCard.bonusMax)}
+          </Fila>
+        )}
+
         <Fila etiqueta='Usado'>{money(giftCard.used)}</Fila>
         <Fila etiqueta='Saldo'>
           <strong>{money(giftCard.balance)}</strong>
@@ -143,6 +212,20 @@ const GiftCardDetailsModal = ({ giftCard: fila, onClose, onVoid, onCancel, showM
           <Alert severity='warning' sx={{ mt: 2 }}>
             Venció con {money(giftCard.expiredBalance)} sin usar.
           </Alert>
+        )}
+
+        {/* El regalo: si tiene algo de esto, es para otra persona */}
+        {(giftCard.recipientName || giftCard.senderName || giftCard.message) && (
+          <>
+            <Divider sx={{ my: 3 }} />
+            {giftCard.recipientName && <Fila etiqueta='Para'>{giftCard.recipientName}</Fila>}
+            {giftCard.senderName && <Fila etiqueta='De parte de'>{giftCard.senderName}</Fila>}
+            {giftCard.message && (
+              <Typography variant='body2' sx={{ mt: 1, fontStyle: 'italic' }}>
+                “{giftCard.message}”
+              </Typography>
+            )}
+          </>
         )}
 
         <Divider sx={{ my: 3 }} />

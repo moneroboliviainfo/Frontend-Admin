@@ -3,8 +3,10 @@
 // Anular una gift card y devolverle la plata al cliente (doc 18 §5).
 //
 // Pide el código a propósito: la gift card es al portador, así que para
-// devolver la plata hay que tenerla en la mano. El código enmascarado del
-// listado no sirve — es justamente lo que evita que alguien anule una ajena.
+// devolver la plata hay que tener la tarjeta a la vista. El código
+// enmascarado del listado no sirve — es justamente lo que evita que alguien
+// anule una ajena. Sirve escanear su QR (que lleva el enlace de la tarjeta),
+// el token o el código tipeado: el back acepta los tres.
 //
 // El back hace tres cosas en orden: anula la factura en SIAT, devuelve el
 // monto en efectivo de la caja de quien anula, y la deja anulada. Si SIAT
@@ -71,13 +73,15 @@ const VoidGiftCardDialog = ({ giftCard, onClose, showMessage }: Props) => {
           gift card deja de valer. Esta acción no se puede deshacer.
         </Alert>
 
+        {/* El back acepta el código, el enlace del QR o el token, y el texto
+            va tal cual: un token distingue mayúsculas de minúsculas */}
         <CustomTextField
           fullWidth
-          label='Código de la gift card'
-          placeholder='GC-7K3P-9QXM'
+          label='QR o código de la gift card'
+          placeholder='Escaneá el QR o escribí GC-7K3P-9QXM'
           value={codigo}
-          onChange={e => setCodigo(e.target.value.toUpperCase())}
-          helperText='Pídaselo al cliente: sin la tarjeta en la mano no se devuelve la plata'
+          onChange={e => setCodigo(e.target.value)}
+          helperText='Pídaselo al cliente: sin la tarjeta a la vista no se devuelve la plata'
           sx={{ mb: 4 }}
         />
 

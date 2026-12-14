@@ -84,6 +84,14 @@ const getFullMenuData = (): VerticalMenuDataType[] => [
     href: '/gift-cards'
   },
 
+  // El catalogo que decide que se puede vender: sin un tipo activo no se
+  // vende ninguna gift card. Solo A/S lo editan (ver menuPermissions)
+  {
+    label: 'Tipos de gift card',
+    icon: 'tabler-cards',
+    href: '/gift-card-types'
+  },
+
   {
     label: 'SIAT',
     icon: 'tabler-file-invoice',

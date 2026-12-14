@@ -52,6 +52,14 @@ si es del cliente logueado** — si el id existe pero es de otro cliente,
 `404` (no `403`, para no filtrar existencia). Un invitado solo ve las órdenes
 creadas con su mismo token.
 
+En una orden **editada** por el staff, `factura` puede ser la de **antes de
+la edición**: viene con **`facturaDesactualizada: true`** (sigue siendo válida;
+si el cliente quiere una con los productos nuevos, la pide a la tienda y el
+staff la vuelve a emitir). Esa factura puede venir `ANULADA` mientras el
+staff emite la nueva. Sugerencia: mostrar "Factura emitida antes del cambio
+de tu pedido". Con `false`, la factura es de la orden tal como está. Ver
+[07](07-branches-daily-cash-billing.md) "Factura de una venta editada".
+
 ```
 POST /web-page/customers/cancel/order/:id
 ```

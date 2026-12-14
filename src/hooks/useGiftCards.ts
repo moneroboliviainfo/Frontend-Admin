@@ -81,6 +81,25 @@ export const useVoidGiftCard = () => {
   })
 }
 
+export const useResendGiftCard = () => {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (id: number) => giftCardService.resend(id),
+    onSuccess: () => refrescar(queryClient)
+  })
+}
+
+export const useUpdateGiftCardEmail = () => {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({ id, data }: { id: number; data: { email: string; note: string } }) =>
+      giftCardService.updateEmail(id, data),
+    onSuccess: () => refrescar(queryClient)
+  })
+}
+
 export const useFacturarGiftCard = () => {
   const queryClient = useQueryClient()
 

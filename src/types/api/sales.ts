@@ -420,6 +420,12 @@ export interface Order {
   // Correccion guardada sin cobrar la diferencia. null = no hay
   pendingEdit?: PendingEdit | null
 
+  // Venta web pagada con tarjeta que llego con la orden vencida y cuya gift
+  // card se habia gastado o anulado en el medio: el pago se confirma igual (la
+  // plata ya se cobro) y lo que la gift card no alcanzo a cubrir queda aca. El
+  // personal lo cobra o lo absorbe; el cliente no ve nada (doc 04)
+  giftCardShortfall?: string | null
+
   // Lo que falta cobrar de una venta `pending`:
   // `totalPrice - advanceApplied - editCredit`. En una replica es la
   // diferencia de la correccion (el mismo numero que `pendingEdit.amountDue`).

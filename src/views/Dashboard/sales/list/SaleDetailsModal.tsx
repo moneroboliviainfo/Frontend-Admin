@@ -826,6 +826,21 @@ const OrderDetailsModal = ({ open, onClose, order: orderProp }: OrderDetailsModa
 
           <OrderGeneralInfo order={order} />
 
+          {/* La gift card del cliente se quedó sin saldo entre que pagó con
+              tarjeta y que el banco confirmó (la orden ya había vencido). El
+              pago entró igual, así que la venta vale, pero una parte nunca se
+              cobró. El cliente no ve nada: lo resuelve la tienda */}
+          {Number(order.giftCardShortfall ?? 0) > 0 && (
+            <Alert severity='warning' icon={<i className='tabler-alert-triangle' />}>
+              <AlertTitle>Quedaron Bs {Number(order.giftCardShortfall).toFixed(2)} sin cobrar</AlertTitle>
+              <Typography variant='body2'>
+                La gift card que el cliente aplicó ya no tenía ese saldo cuando el banco confirmó el pago con
+                tarjeta. La venta está pagada en lo demás. Hay que <strong>cobrarle esa diferencia al cliente o
+                absorberla</strong>, según lo que decidan.
+              </Typography>
+            </Alert>
+          )}
+
           {/* Corrección guardada sin cobrar: la venta sigue siendo la de antes
               hasta que entre la diferencia. Si nadie la cobra, al vencer se
               deshace sola y la venta vuelve a quedar como estaba */}

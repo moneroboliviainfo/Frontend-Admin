@@ -3,6 +3,7 @@ import type { GenerateQRResponse } from '@/types/api/sales'
 import type {
   CreateGiftCardRequest,
   GiftCard,
+  GiftCardExportParams,
   GiftCardListParams,
   GiftCardListResponse,
   VoidGiftCardRequest
@@ -37,6 +38,15 @@ class GiftCardService {
     return response.data
   }
 
+  // Excel de gift cards: tres hojas (una fila por gift card con sus totales,
+  // el seguimiento por tipo y cada uso en una venta). Se baja como blob, igual
+  // que el de ventas y el de cajas
+  async exportToExcel(params: GiftCardExportParams = {}): Promise<Blob> {
+    const response = await apiClient.get('/api/gift-cards/export/exel', { params, responseType: 'blob' })
+
+    return response.data as Blob
+  }
+
   async getOne(id: number): Promise<GiftCard> {
     const response = await apiClient.get<GiftCard>(`/api/gift-cards/${id}`)
 
@@ -65,6 +75,26 @@ class GiftCardService {
   // caja de quien anula. Puede tardar unos segundos por SIAT
   async void(id: number, data: VoidGiftCardRequest): Promise<GiftCard> {
     const response = await apiClient.post<GiftCard>(`/api/gift-cards/${id}/void`, data)
+
+    return response.data
+  }
+
+  // Reenviar la tarjeta AL MISMO correo: el cliente no la encontro, cayo en
+  // spam. Solo una activa (409 si no); si el servidor de correo falla, 503
+  async resend(id: number): Promise<GiftCard & { sentTo: string }> {
+    const response = await apiClient.post<GiftCard & { sentTo: string }>(`/api/gift-cards/${id}/resend`)
+
+    return response.data
+  }
+
+  // Corregir un correo mal tipeado y reenviarle la tarjeta al nuevo. Solo
+  // ADMIN/SUPERVISOR y con nota: si el personal de caja pudiera cambiarlo,
+  // podria mandarse la tarjeta a si mismo
+  async updateEmail(id: number, data: { email: string; note: string }): Promise<GiftCard & { sentTo: string | null }> {
+    const response = await apiClient.patch<GiftCard & { sentTo: string | null }>(
+      `/api/gift-cards/${id}/email`,
+      data
+    )
 
     return response.data
   }

@@ -2,13 +2,20 @@
 
 // Vender una gift card en la tienda (doc 18 §2).
 //
-// Tres caminos según el medio de pago:
-//   efectivo / tarjeta  -> queda activa en el acto y la respuesta trae el
-//                          CÓDIGO COMPLETO, que es lo único que el cliente
-//                          se lleva: hay que mostrarlo grande
-//   QR                  -> queda esperando el pago, sin código. Se genera el
-//                          QR, se espera al banco (el back no avisa: hay que
-//                          preguntarle) y recién ahí aparece el código
+// Cómo funciona desde el 11/12/2026, que es lo que cambió todo:
+//
+//   - El monto no se escribe: se elige un TIPO del catálogo, y el tipo decide
+//     cuánto vale (fijo) o entre cuánto y cuánto (libre).
+//   - La tarjeta se entrega SOLO por correo. El personal nunca ve el código
+//     —ni el admin, ni quien la vendió—, así que no hay nada que mostrar,
+//     imprimir ni dictar. Por eso el correo es obligatorio y se pide dos
+//     veces: si se tipea mal, la tarjeta le llega a otra persona y solo
+//     ADMIN/SUPERVISOR pueden corregirlo.
+//
+// Dos caminos según el medio de pago:
+//   efectivo / tarjeta -> queda activa en el acto y el correo sale solo
+//   QR                 -> espera el pago; el back no avisa, hay que
+//                         preguntarle, y recién al pagarse se manda el correo
 //
 // El nombre del cliente es obligatorio porque cada gift card se factura sola
 // al cobrarse, y sin nombre esa factura no saldría.
@@ -22,6 +29,7 @@ import DialogActions from '@mui/material/DialogActions'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Alert from '@mui/material/Alert'
+import Chip from '@mui/material/Chip'
 import Divider from '@mui/material/Divider'
 import MenuItem from '@mui/material/MenuItem'
 import Typography from '@mui/material/Typography'
@@ -31,10 +39,12 @@ import InputAdornment from '@mui/material/InputAdornment'
 import CustomTextField from '@core/components/mui/TextField'
 import { useAppSettings } from '@/hooks/useAppSettings'
 import { useGiftCard, useGiftCardQr, useSellGiftCard, useCancelGiftCard } from '@/hooks/useGiftCards'
+import { useGiftCardTypes } from '@/hooks/useGiftCardTypes'
 import { useVerificarNit } from '@/hooks/useSales'
 import FacturaPrintMenu from '@/components/facturas/FacturaPrintMenu'
 import { CODIGO_CI, CODIGO_NIT, TIPOS_DOCUMENTO_IDENTIDAD } from '@/data/siat/tiposDocumentoIdentidad'
 import type { GiftCard } from '@/types/api/giftCards'
+import type { GiftCardType } from '@/types/api/giftCardTypes'
 
 type Props = {
   open: boolean
@@ -42,42 +52,64 @@ type Props = {
   showMessage: (message: string, severity: 'success' | 'error') => void
 }
 
-const money = (valor: string | number) => `Bs ${Number(valor ?? 0).toFixed(2)}`
+const money = (valor: string | number | null | undefined) => `Bs ${Number(valor ?? 0).toFixed(2)}`
+
+const esCorreo = (valor: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(valor.trim())
+
+// Lo que la tienda regala encima de lo que el cliente paga
+const bonoDelTipo = (tipo: GiftCardType) => {
+  if (tipo.bonusMin && tipo.bonusMax) return `Bono sorpresa de ${money(tipo.bonusMin)} a ${money(tipo.bonusMax)}`
+
+  if (tipo.bonusAmount && Number(tipo.bonusAmount) > 0) return `+${money(tipo.bonusAmount)} de regalo`
+
+  return null
+}
 
 const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
   const { data: settings } = useAppSettings()
+
+  // Solo los que se ofrecen en tienda y están encendidos
+  const { data: tipos, isLoading: cargandoTipos } = useGiftCardTypes(
+    { active: true, channel: 'in_store' },
+    open
+  )
 
   const vender = useSellGiftCard()
   const generarQr = useGiftCardQr()
   const descartar = useCancelGiftCard()
   const verificarNit = useVerificarNit()
 
+  const [typeId, setTypeId] = useState<number | ''>('')
   const [monto, setMonto] = useState('')
   const [medio, setMedio] = useState<'cash' | 'card' | 'qr'>('cash')
+
   const [ci, setCi] = useState('')
   const [nombre, setNombre] = useState('')
   const [tipoDocumento, setTipoDocumento] = useState(CODIGO_CI)
+
   const [email, setEmail] = useState('')
+  const [emailOtraVez, setEmailOtraVez] = useState('')
+
+  const [para, setPara] = useState('')
+  const [deParteDe, setDeParteDe] = useState('')
+  const [mensaje, setMensaje] = useState('')
 
   // El NIT se verifica en el SIN antes de vender: cada gift card se factura
   // sola al cobrarse, y con un NIT que no existe esa factura no sale
   const [nitEstado, setNitEstado] = useState<'idle' | 'valid' | 'invalid'>('idle')
   const [nitMensaje, setNitMensaje] = useState('')
 
-  // El error va tambien DENTRO del dialogo: el snackbar queda detras de lo que
-  // el cajero esta mirando y se va en cuatro segundos. Los motivos tipicos
+  // El error va también DENTRO del diálogo: el snackbar queda detrás de lo que
+  // el cajero está mirando y se va en cuatro segundos. Los motivos típicos
   // (sin caja abierta, venta apagada) necesitan quedarse en pantalla
   const [error, setError] = useState('')
 
-  // La gift card ya creada: con QR sigue esperando el pago
   const [vendida, setVendida] = useState<GiftCard | null>(null)
   const [qr, setQr] = useState<string | null>(null)
 
   // Se pregunta por ella cada 3 s por dos motivos: mientras espera el pago del
   // QR (el banco le avisa al back, no a esta pantalla) y mientras aparece la
-  // factura de emisión, que el back emite en paralelo a la venta y llega unos
-  // segundos después. Cuando ya está cobrada Y facturada, no hay nada más que
-  // esperar
+  // factura de emisión, que el back emite en paralelo a la venta
   const [yaEstaTodo, setYaEstaTodo] = useState(false)
 
   const { data: alDia } = useGiftCard(vendida?.id ?? null, !!vendida && !yaEstaTodo)
@@ -88,13 +120,20 @@ const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
     if (alDia?.status === 'active' && alDia.factura) setYaEstaTodo(true)
   }, [alDia])
 
+  // Se limpia al abrir Y al cerrar (ver el historial: limpiar solo al abrir
+  // dejaba la gift card vendida en el estado y "Listo" no parecía hacer nada)
   useEffect(() => {
+    setTypeId('')
     setMonto('')
     setMedio('cash')
     setCi('')
     setNombre('')
     setTipoDocumento(CODIGO_CI)
     setEmail('')
+    setEmailOtraVez('')
+    setPara('')
+    setDeParteDe('')
+    setMensaje('')
     setNitEstado('idle')
     setNitMensaje('')
     setError('')
@@ -103,12 +142,21 @@ const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
     setYaEstaTodo(false)
   }, [open])
 
-  const minimo = Number(settings?.giftCardMinAmount ?? 0)
+  const tipo = useMemo(() => tipos?.find(t => t.id === typeId) || null, [tipos, typeId])
+
+  const montoLibre = !!tipo && !tipo.fixedAmount
   const montoNum = parseFloat(monto.replace(',', '.'))
 
-  const montoError = !monto.trim() || isNaN(montoNum) || montoNum < minimo
+  const minimo = Number(tipo?.minAmount ?? 0)
+  const maximo = tipo?.maxAmount ? Number(tipo.maxAmount) : null
 
-  // El CI y el NIT solo aceptan numeros
+  const montoError =
+    montoLibre &&
+    (!monto.trim() || isNaN(montoNum) || montoNum < minimo || (maximo !== null && montoNum > maximo))
+
+  // Lo que el cliente paga y lo que la tarjeta va a valer
+  const aCobrar = tipo?.fixedAmount ? Number(tipo.fixedAmount) : isNaN(montoNum) ? 0 : montoNum
+
   const soloNumeros = tipoDocumento === CODIGO_CI || tipoDocumento === CODIGO_NIT
   const esNit = tipoDocumento === CODIGO_NIT
 
@@ -118,8 +166,6 @@ const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
     return soloNumeros && !/^\d+$/.test(ci)
   }, [ci, soloNumeros])
 
-  // Se verifica mientras escribe, con una espera para no pegarle al SIN en
-  // cada tecla. Igual que en el cobro de una venta
   useEffect(() => {
     if (!esNit || ci.length < 5 || !/^\d+$/.test(ci)) {
       setNitEstado('idle')
@@ -136,14 +182,14 @@ const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
         {
           onSuccess: data => {
             const respuesta = data.data.RespuestaVerificarNit
-            const mensaje = respuesta.mensajesList[0]?.descripcion
+            const mensajeSin = respuesta.mensajesList[0]?.descripcion
 
             if (data.success && respuesta.transaccion) {
               setNitEstado('valid')
-              setNitMensaje(mensaje || 'NIT válido')
+              setNitMensaje(mensajeSin || 'NIT válido')
             } else {
               setNitEstado('invalid')
-              setNitMensaje(mensaje || 'NIT no válido')
+              setNitMensaje(mensajeSin || 'NIT no válido')
             }
           },
           onError: () => {
@@ -159,22 +205,42 @@ const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ci, esNit])
 
+  const correoMal = !esCorreo(email)
+  const correosDistintos = !!emailOtraVez && email.trim().toLowerCase() !== emailOtraVez.trim().toLowerCase()
+
   const puedeVender =
-    !montoError && !!ci.trim() && !!nombre.trim() && !documentoMalEscrito && (!esNit || nitEstado === 'valid')
+    !!tipo &&
+    !tipo.soldOut &&
+    !montoError &&
+    !!ci.trim() &&
+    !!nombre.trim() &&
+    !documentoMalEscrito &&
+    (!esNit || nitEstado === 'valid') &&
+    !correoMal &&
+    !!emailOtraVez.trim() &&
+    !correosDistintos
 
   const confirmar = async () => {
+    if (!tipo) return
+
     try {
       setError('')
 
       const creada = await vender.mutateAsync({
-        amount: montoNum,
+        typeId: tipo.id,
+
+        // En un tipo de monto fijo el back rechaza que se mande un monto
+        ...(montoLibre ? { amount: montoNum } : {}),
         payment_type: medio,
         billing: {
           ci: ci.trim(),
           name: nombre.trim(),
-          codigoTipoDocumentoIdentidad: tipoDocumento,
-          ...(email.trim() ? { email: email.trim() } : {})
-        }
+          codigoTipoDocumentoIdentidad: tipoDocumento
+        },
+        email: email.trim(),
+        ...(para.trim() ? { recipientName: para.trim() } : {}),
+        ...(deParteDe.trim() ? { senderName: deParteDe.trim() } : {}),
+        ...(mensaje.trim() ? { message: mensaje.trim() } : {})
       })
 
       setVendida(creada)
@@ -185,10 +251,10 @@ const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
         setQr((respuesta as any)?.qr || null)
       }
     } catch (e: any) {
-      const mensaje = e?.response?.data?.message || 'No se pudo vender la gift card'
+      const mensajeError = e?.response?.data?.message || 'No se pudo vender la gift card'
 
-      setError(mensaje)
-      showMessage(mensaje, 'error')
+      setError(mensajeError)
+      showMessage(mensajeError, 'error')
     }
   }
 
@@ -199,8 +265,8 @@ const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
       await descartar.mutateAsync(actual.id)
       showMessage('Gift card descartada', 'success')
       onClose()
-    } catch (error: any) {
-      showMessage(error?.response?.data?.message || 'No se pudo descartar', 'error')
+    } catch (e: any) {
+      showMessage(e?.response?.data?.message || 'No se pudo descartar', 'error')
     }
   }
 
@@ -211,26 +277,34 @@ const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
       const respuesta = await generarQr.mutateAsync({ id: actual.id, gloss: `GIFT CARD ${actual.id} MONERO` })
 
       setQr((respuesta as any)?.qr || null)
-    } catch (error: any) {
-      showMessage(error?.response?.data?.message || 'No se pudo generar otro QR', 'error')
+    } catch (e: any) {
+      showMessage(e?.response?.data?.message || 'No se pudo generar otro QR', 'error')
     }
   }
 
-  // --- Ya vendida y cobrada: lo único que importa es el código
+  // --- Ya vendida y cobrada.
+  //
+  // No hay código que mostrar: el personal no lo ve y el cliente lo recibe por
+  // correo. Lo único que el cajero tiene que saber es a qué dirección salió
   if (actual && actual.status === 'active') {
     return (
       <Dialog open={open} onClose={onClose} maxWidth='xs' fullWidth>
         <DialogTitle>Gift card vendida</DialogTitle>
         <DialogContent>
           <Alert severity='success' sx={{ mb: 3 }}>
-            Cobrada {money(actual.amount)}. Entréguele este código al cliente: es lo único que necesita para usarla.
+            Cobrada {money(actual.amount)}. Le enviamos la gift card a <strong>{actual.email || email}</strong>.
           </Alert>
 
-          <Box sx={{ p: 3, textAlign: 'center', bgcolor: 'action.hover', borderRadius: 1 }}>
-            <Typography variant='h4' fontWeight='bold' letterSpacing={2}>
-              {actual.code}
+          <Typography variant='body2' color='text.secondary'>
+            Decile al cliente que la busque en su correo (y en spam, por las dudas). Si no le llegó, desde el detalle
+            de la gift card se puede <strong>reenviar</strong>.
+          </Typography>
+
+          {Number(actual.bonusAmount ?? 0) > 0 && (
+            <Typography variant='body2' sx={{ mt: 2 }}>
+              Con el bono, la tarjeta vale <strong>{money(actual.value ?? actual.amount)}</strong>.
             </Typography>
-          </Box>
+          )}
 
           <Typography variant='caption' color='text.secondary' sx={{ display: 'block', mt: 2 }}>
             {actual.expiresAt
@@ -239,7 +313,7 @@ const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
           </Typography>
 
           {/* La factura se emite en paralelo a la venta: aparece acá sola, sin
-              cerrar la ventana, para poder entregarla con el código */}
+              cerrar la ventana */}
           <Box
             className='flex flex-wrap items-center justify-between gap-2'
             sx={{ mt: 3, pt: 3, borderTop: 1, borderColor: 'divider' }}
@@ -249,11 +323,7 @@ const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
                 <Typography variant='body2'>
                   Factura N° <strong>{actual.factura.numeroFactura}</strong>
                 </Typography>
-                <FacturaPrintMenu
-                  factura={actual.factura}
-                  label='Imprimir factura'
-                  onMessage={showMessage}
-                />
+                <FacturaPrintMenu factura={actual.factura} label='Imprimir factura' onMessage={showMessage} />
               </>
             ) : (
               <Typography variant='body2' color='text.secondary' className='flex items-center gap-2'>
@@ -290,7 +360,8 @@ const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
           </Typography>
 
           <Alert severity='info' sx={{ mt: 3, textAlign: 'left' }}>
-            El código aparece recién cuando el banco confirma el pago. No cierre esta ventana hasta entonces.
+            Cuando el banco confirme el pago, la gift card se le envía sola a <strong>{actual.email || email}</strong>.
+            No cierre esta ventana hasta entonces.
           </Alert>
 
           {actual.paymentExpired && (
@@ -318,7 +389,7 @@ const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
 
   // --- El formulario
   return (
-    <Dialog open={open} onClose={vender.isPending ? undefined : onClose} maxWidth='xs' fullWidth>
+    <Dialog open={open} onClose={vender.isPending ? undefined : onClose} maxWidth='sm' fullWidth>
       <DialogTitle>Vender una gift card</DialogTitle>
 
       <DialogContent>
@@ -334,16 +405,64 @@ const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
           </Alert>
         )}
 
+        {!cargandoTipos && !tipos?.length && (
+          <Alert severity='warning' sx={{ mb: 3 }}>
+            No hay ningún tipo de gift card para vender en la tienda. Un administrador tiene que crear uno en{' '}
+            <strong>Tipos de gift card</strong>.
+          </Alert>
+        )}
+
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 4, mt: 1 }}>
           <CustomTextField
+            select
             fullWidth
-            label='Monto'
-            value={monto}
-            error={!!monto && montoError}
-            helperText={minimo > 0 ? `Mínimo ${money(minimo)}` : undefined}
-            onChange={e => setMonto(e.target.value.replace(/[^0-9.,]/g, ''))}
-            InputProps={{ startAdornment: <InputAdornment position='start'>Bs</InputAdornment> }}
-          />
+            label='Tipo de gift card'
+            value={typeId}
+            disabled={cargandoTipos || !tipos?.length}
+            helperText={cargandoTipos ? 'Cargando...' : 'El tipo define cuánto vale la tarjeta'}
+            onChange={e => {
+              setTypeId(Number(e.target.value))
+              setMonto('')
+            }}
+          >
+            {(tipos || []).map(t => (
+              <MenuItem key={t.id} value={t.id} disabled={t.soldOut}>
+                {t.name}
+                {t.fixedAmount ? ` · ${money(t.fixedAmount)}` : ' · monto a elección'}
+                {t.soldOut ? ' · AGOTADO' : ''}
+              </MenuItem>
+            ))}
+          </CustomTextField>
+
+          {tipo && (
+            <Box className='flex flex-wrap items-center gap-2'>
+              {bonoDelTipo(tipo) && (
+                <Chip label={bonoDelTipo(tipo)} size='small' color='success' variant='tonal' />
+              )}
+              {tipo.remaining !== null && (
+                <Chip label={`Quedan ${tipo.remaining}`} size='small' variant='tonal' />
+              )}
+              {tipo.description && (
+                <Typography variant='caption' color='text.secondary'>
+                  {tipo.description}
+                </Typography>
+              )}
+            </Box>
+          )}
+
+          {montoLibre && (
+            <CustomTextField
+              fullWidth
+              label='Monto'
+              value={monto}
+              error={!!monto && montoError}
+              helperText={
+                maximo !== null ? `Entre ${money(minimo)} y ${money(maximo)}` : `Mínimo ${money(minimo)}`
+              }
+              onChange={e => setMonto(e.target.value.replace(/[^0-9.,]/g, ''))}
+              InputProps={{ startAdornment: <InputAdornment position='start'>Bs</InputAdornment> }}
+            />
+          )}
 
           <CustomTextField
             select
@@ -356,6 +475,76 @@ const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
             <MenuItem value='card'>Tarjeta</MenuItem>
             <MenuItem value='qr'>QR</MenuItem>
           </CustomTextField>
+
+          <Divider />
+
+          <Typography variant='caption' color='text.secondary'>
+            A DÓNDE SE ENVÍA
+          </Typography>
+
+          <Alert severity='info'>
+            La gift card se entrega <strong>solo por correo</strong>: no hay código para imprimir ni dictar. Revisá la
+            dirección con el cliente antes de cobrar.
+          </Alert>
+
+          <CustomTextField
+            fullWidth
+            label='Correo del cliente'
+            value={email}
+            error={!!email && correoMal}
+            helperText={!!email && correoMal ? 'Revisá la dirección' : undefined}
+            onChange={e => setEmail(e.target.value)}
+          />
+
+          <CustomTextField
+            fullWidth
+            label='Repetir el correo'
+            value={emailOtraVez}
+            error={correosDistintos}
+            helperText={correosDistintos ? 'No coinciden' : 'Se pide dos veces a propósito'}
+            onChange={e => setEmailOtraVez(e.target.value)}
+
+            // Pegar el primero saltearía justamente lo que se está evitando
+            onPaste={e => e.preventDefault()}
+          />
+
+          <Divider />
+
+          <Typography variant='caption' color='text.secondary'>
+            ES UN REGALO (OPCIONAL)
+          </Typography>
+
+          <Box className='flex flex-wrap gap-4'>
+            <CustomTextField
+              label='Para'
+              placeholder='María'
+              value={para}
+              inputProps={{ maxLength: 60 }}
+              helperText='El correo la saluda a ella'
+              onChange={e => setPara(e.target.value)}
+              className='max-sm:is-full sm:is-[220px]'
+            />
+            <CustomTextField
+              label='De parte de'
+              placeholder='Juan'
+              value={deParteDe}
+              inputProps={{ maxLength: 60 }}
+              onChange={e => setDeParteDe(e.target.value)}
+              className='max-sm:is-full sm:is-[220px]'
+            />
+          </Box>
+
+          <CustomTextField
+            fullWidth
+            multiline
+            rows={2}
+            label='Mensaje'
+            placeholder='¡Feliz cumpleaños!'
+            value={mensaje}
+            inputProps={{ maxLength: 150 }}
+            helperText={`Se dibuja en la tarjeta · ${mensaje.length}/150`}
+            onChange={e => setMensaje(e.target.value)}
+          />
 
           <Divider />
 
@@ -378,9 +567,9 @@ const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
               setNitMensaje('')
             }}
           >
-            {TIPOS_DOCUMENTO_IDENTIDAD.map(tipo => (
-              <MenuItem key={tipo.codigoClasificador} value={tipo.codigoClasificador}>
-                {tipo.descripcion}
+            {TIPOS_DOCUMENTO_IDENTIDAD.map(t => (
+              <MenuItem key={t.codigoClasificador} value={t.codigoClasificador}>
+                {t.descripcion}
               </MenuItem>
             ))}
           </CustomTextField>
@@ -423,13 +612,6 @@ const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
             helperText={!nombre.trim() ? 'Obligatorio: la gift card se factura al venderse' : undefined}
             onChange={e => setNombre(e.target.value)}
           />
-
-          <CustomTextField
-            fullWidth
-            label='Correo (opcional)'
-            value={email}
-            onChange={e => setEmail(e.target.value)}
-          />
         </Box>
       </DialogContent>
 
@@ -444,7 +626,7 @@ const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
           disabled={!puedeVender || vender.isPending || !settings?.giftCardsEnabled}
           startIcon={vender.isPending ? <CircularProgress size={16} color='inherit' /> : <i className='tabler-gift' />}
         >
-          {vender.isPending ? 'Vendiendo...' : 'Vender'}
+          {vender.isPending ? 'Vendiendo...' : aCobrar > 0 ? `Cobrar ${money(aCobrar)}` : 'Vender'}
         </Button>
       </DialogActions>
     </Dialog>

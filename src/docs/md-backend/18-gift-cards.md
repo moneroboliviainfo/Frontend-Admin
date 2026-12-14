@@ -1,8 +1,11 @@
 # Gift cards
 
 Una gift card es un **valor prepagado al portador**: quien tiene el código
-puede gastar su saldo. Se **vende** en tienda (POS) y en la web; se **usa**
-solo en tienda, en cualquier sucursal, como parte del pago de una venta.
+(o su QR, o su enlace) puede gastar su saldo. **Desde el 11/12 son 100 %
+digitales**: le llegan al cliente por correo como una imagen (portada +
+datos + QR, §9) y **el personal nunca ve el código ni el enlace** (§0). Se **vende** en tienda (POS) y en la web; se **usa**
+como parte del pago de una venta, en tienda (cualquier sucursal, §4) o en la
+web (§4.1, desde el 2026-12-09).
 
 > La **venta** está **apagada** hasta que un ADMIN/SUPERVISOR la encienda en
 > `PATCH /settings` (§1). Apagada, vender una gift card (tienda o web),
@@ -15,21 +18,28 @@ Resumen de endpoints:
 | Endpoint | Roles | Para qué |
 |---|---|---|
 | `GET /settings` / `PATCH /settings` | A, S, M, C / A, S | configuración (§1) |
+| `GET /gift-card-types` / `GET /gift-card-types/:id` | A, S, M, C | catálogo de tipos (§10) |
+| `POST /gift-card-types` / `PATCH /gift-card-types/:id` | A, S | configurar los tipos (§10) |
 | `POST /gift-cards` | M, C | vender en tienda (§2) |
 | `POST /payments/generate-qr/gift-card/:id` | M, C | QR de una vendida en tienda por QR (§2.2) |
 | `POST /gift-cards/lookup` | A, S, M, C | buscar por código: saldo y estado (§3) |
 | `GET /gift-cards` | A, S, M, C | listado (§3) |
 | `GET /gift-cards/:id` | A, S, M, C | detalle con sus consumos (§3) |
 | `PUT /orders/:id/payment` (`giftCard`) | M, C | pagar una venta con gift card (§4) |
+| `PUT /web-page/orders/:id/payment` (`giftCard`) | customer / guest | pagar una compra web con gift card (§4.1) |
 | `POST /gift-cards/:id/cancel` | M, C | descartar una vendida por QR que no se va a pagar (§2.3) |
 | `POST /gift-cards/:id/void` | M, C | anular y devolver la plata (§5) |
+| `POST /gift-cards/:id/resend` | A, S, M, C | reenviar la tarjeta al mismo correo (§12) |
+| `PATCH /gift-cards/:id/email` | A, S | corregir un correo mal tipeado y reenviarla (§12) |
 | `POST /gift-cards/:id/facturar(-contingencia)` | A, S, M, C | reintentar la factura de emisión (§6) |
-| `GET /web-page/gift-cards/config` | público | si se venden y el monto mínimo (§7) |
+| `GET /web-page/gift-cards/config` | público | si se venden y los tipos (§7) |
 | `POST /web-page/gift-cards` | customer / guest | comprar en la web (§7) |
 | `GET /web-page/gift-cards` / `GET /web-page/gift-cards/:id` | customer / guest | "mis gift cards" (§7) |
 | `POST /payments/generate-qr/web-gift-card/:id` | customer / guest | QR de una comprada en la web (§7) |
 | `POST /payments/card/gift-card/checkout-params` | customer / guest | pagar con tarjeta en la web (§7) |
 | `POST /web-page/gift-cards/:id/cancel` | customer / guest | descartar una suya sin pagar (§7) |
+| `GET /web-page/gift-cards/view/:token` | **público, sin login** | la página de la tarjeta para quien la recibe (§9) |
+| `GET /web-page/gift-cards/view/:token/image` | **público, sin login** | la imagen de la tarjeta (JPEG, §9): entera, o `?part=cover` / `info` |
 
 ## 0. Conceptos
 
@@ -48,8 +58,14 @@ Resumen de endpoints:
   el **fin del día** en Bolivia: `expiresAt` es la medianoche siguiente, así
   que para mostrar "vence el …" hay que restarle un instante (o mostrar el
   día anterior a esa fecha en hora de Bolivia).
-- **Saldo**: nunca se guarda, se calcula. `amount` = monto original;
-  `used` = lo aplicado en ventas **vigentes**; `balance` = `amount − used`;
+- **QR**: la tarjeta lleva un QR con **su enlace**
+  (`{FRONTEND_URL}/w/gift-cards/v/<token>`), no el código. Todo lo que pide
+  "el código" (buscar, pagar, anular) acepta **el código, el enlace escaneado
+  o el token**: en caja se escanea el QR con el lector y se manda lo leído
+  tal cual.
+- **Saldo**: nunca se guarda, se calcula. `amount` = lo cobrado;
+  `bonusAmount` = el bono (§10.1); `value` = `amount + bonusAmount`;
+  `used` = lo aplicado en ventas **vigentes**; `balance` = `value − used`;
   `available` = lo que se puede gastar **ahora** (el saldo si está activa y
   sin vencer, si no `0`); `expiredBalance` = saldo que quedó sin usar al
   vencer. Si se cancela o vence la venta que la usó, el saldo vuelve solo.
@@ -59,13 +75,18 @@ Resumen de endpoints:
 
 ### Quién ve el código completo
 
-El código es el valor de la tarjeta. El backend lo manda **completo** solo a:
-ADMIN/SUPERVISOR, el cajero que la vendió, quien lo acaba de tipear
-(`lookup`) y el cliente que la compró (web). Al resto le llega
-**enmascarado** (`GC-****-9QXM`). Cada respuesta trae `code` (lo que te toca
-ver) y `maskedCode` (siempre enmascarado): mostrá `code` tal cual, no
-intentes desenmascarar nada. Ambos son `null` en una `pending_payment` o
-`cancelled` (nunca se pagó: el código no vale nada).
+El código es el valor de la tarjeta. **Desde el 11/12, el personal nunca lo
+ve**: ADMIN, SUPERVISOR, quien la vendió y quien la busca en caja reciben
+siempre `GC-****-9QXM`, y **sin `shareUrl`** (el enlace abre la página con el
+código completo). Completo solo para su dueño: el cliente web que la compró
+("mis gift cards") y la página pública de la tarjeta (quien tiene el enlace).
+Cada respuesta trae `code` (lo que te toca ver) y `maskedCode` (siempre
+enmascarado): mostrá `code` tal cual. Ambos son `null` en una
+`pending_payment` o `cancelled` (nunca se pagó: el código no vale nada).
+
+⚠️ **Cambio para el POS**: ya no se muestra ni se imprime el código al
+vender, y **no hay botón de WhatsApp en el POS** (no recibe el enlace). La
+tarjeta le llega al cliente por correo, que pasa a ser obligatorio (§2).
 
 ## 1. Configuración (`/settings`)
 
@@ -76,23 +97,35 @@ ADMIN/SUPERVISOR):
 |---|---|---|---|
 | `giftCardsEnabled` | boolean | `false` | interruptor de la **venta**. Apagado: vender (tienda o web), generar el QR de una que espera el pago y pagarla con tarjeta dan `409`. Las ya pagadas **se siguen usando** |
 | `giftCardValidityMonths` | entero 1–120 o `null` | `12` | vigencia desde que se cobra; `null` = no vence. Solo afecta a las que se cobren desde ahora |
-| `giftCardMinAmount` | número (2 decimales) | `300` | monto mínimo de venta (Bs); no hay máximo |
-| `giftCardCodigoProductoSin` | entero o `null` | `null` | código de producto SIN de la factura de emisión (lo define el contador) |
-| `giftCardUnidadMedida` | entero o `null` | `null` | unidad de medida SIAT de esa línea (lo define el contador) |
+| `giftCardMinAmount` | string / número | `"300.00"` | **OBSOLETO desde el 9/12**: ya no se usa al vender (el monto lo pone cada tipo, §10). Sacarlo de la pantalla de configuración |
+| `giftCardCodigoProductoSin` | entero o `null` | `99100` | código de producto SIN de la factura de emisión ("OTROS PRODUCTOS O SERVICIOS ALCANZADOS POR EL IVA"; el contador lo puede cambiar). `null` = no se pueden vender |
+| `giftCardUnidadMedida` | entero o `null` | `58` | unidad de medida SIAT de esa línea ("UNIDAD (SERVICIOS)"; el contador la puede cambiar). `null` = no se pueden vender |
 
 **Sin los dos códigos SIAT no se puede vender** (`409 … no tienen configurado
 el código de producto SIN y la unidad de medida`), aunque esté encendido:
-la venta se factura sola (§6) y no se podría. En la pantalla de
-configuración, mandar `null` en `giftCardValidityMonths` = "no vence".
+la venta se factura sola (§6) y no se podría. **La pantalla de configuración
+tiene que mostrar y dejar editar los dos códigos** (aunque vengan con valor:
+en una base creada antes del 4/12 llegan `null` hasta que se guarden). En la
+pantalla de configuración, mandar `null` en `giftCardValidityMonths` = "no
+vence".
+
+Los valores "por defecto" de esta tabla los pone la base al crear la
+configuración; el front no tiene que conocerlos ni precargarlos: muestra lo
+que devuelve `GET /settings`.
 
 ## 2. Vender en tienda
 
 ```
 POST /gift-cards                                            (M, C)
 {
-  "amount": 300,
+  "typeId": 2,                          // tipo del catálogo (§10)
+  "amount?": 5000,                      // solo si el tipo es de monto libre
   "payment_type": "cash" | "card" | "qr",
-  "billing": { "ci": "1234567", "name": "Juan Pérez", "codigoTipoDocumentoIdentidad": 1, "email?": "...", "phone?": "...", "complemento?": "..." }
+  "billing": { "ci": "1234567", "name": "Juan Pérez", "codigoTipoDocumentoIdentidad": 1, "email?": "...", "phone?": "...", "complemento?": "..." },
+  "recipientName?": "María",            // para quién es (máx. 60)
+  "senderName?": "Juan",                // de parte de quién (máx. 60)
+  "message?": "¡Feliz Navidad!",        // mensaje, con saltos de línea (máx. 150)
+  "email": "cliente@gmail.com"          // OBLIGATORIO: a dónde mandarle la tarjeta (§9)
 }
 ```
 
@@ -100,14 +133,23 @@ POST /gift-cards                                            (M, C)
   caja abierta: ábrela para vender una gift card`).
 - `billing.name` es **obligatorio** (`400`): la factura de emisión se emite
   sola y sin nombre no saldría.
-- `amount` ≥ `giftCardMinAmount` (`400 El monto mínimo de una gift card es Bs 300.00`).
+- `typeId`: un tipo activo y ofrecido en tienda (`GET /gift-card-types?active=true&channel=in_store`). El monto lo pone el tipo: en uno de monto fijo no se manda `amount` (si viene distinto → `400`); en uno libre es obligatorio y dentro de su rango (`400 El monto mínimo de la gift card "Gold VIP" es Bs 5000.00`). Tipo apagado o solo web → `409`; agotado → `409 La gift card "…" está agotada`; inexistente → `404`.
 - `card` = datáfono. La tarjeta online no se usa en tienda.
+- Personalización (`recipientName`, `senderName`, `message`): opcional; se
+  muestra en el detalle, el correo y la página de la tarjeta (§9). Un texto
+  de solo espacios queda vacío.
+- `email`: **obligatorio** (`400` sin él o inválido): es la única forma de
+  entregar la tarjeta. Apenas quede activa (al venderla en efectivo o
+  datáfono; con QR, al pagarse) se le manda la tarjeta (§9). **Pedirlo dos
+  veces en el POS** (que coincidan): si se tipea mal, la tarjeta le llega a
+  otra persona, y solo ADMIN/SUPERVISOR pueden corregirlo (§12).
 
 ### 2.1 Efectivo o datáfono
 
-Queda `active` en el acto y la plata entra en la caja. La respuesta trae el
-**código completo** (es el cajero que la vendió): imprimirlo o mostrarlo
-para entregárselo al cliente. La factura se emite sola después (§6).
+Queda `active` en el acto y la plata entra en la caja. La tarjeta le llega
+al cliente por correo; la respuesta trae el código **enmascarado** (no hay
+nada que imprimir ni entregar). Mostrar "Te enviamos la gift card a
+cliente@…". La factura se emite sola después (§6).
 
 ### 2.2 QR
 
@@ -124,7 +166,8 @@ POST /payments/generate-qr/gift-card/:id                    (M, C — de su sucu
   (`409 No se puede cerrar la caja: hay QR de gift cards sin pagar #12 …`).
 - Generar otro QR anula los anteriores en el banco.
 - Para saber si se pagó: **pollear `GET /gift-cards/:id`** hasta
-  `status: "active"`. Ahí viene el código completo (si sos quien la vendió).
+  `status: "active"`. Ahí sale el correo al cliente (el código sigue
+  enmascarado para el POS).
 - `paymentExpired: true` = el último QR venció: generar otro.
 - Un pago que llega tarde **igual la activa** (una gift card no aparta stock).
 - Errores: `404` (no existe o es de otra sucursal), `409` si ya no espera el
@@ -161,14 +204,17 @@ POST /gift-cards/:id/cancel                                 (M, C — de su sucu
 
 ```
 POST /gift-cards/lookup                                     (A, S, M, C)
-{ "code": "gc-7k3p-9qxm" }
-→ GiftCard   (con el código completo: ya lo tenés)
+{ "code": "https://.../w/gift-cards/v/Xk2…" }   // lo que leyó el lector del QR, o el código que dicta el cliente
+→ GiftCard   (código enmascarado)
 ```
 
-El código va en el **body**, nunca en la URL (quedaría en logs e historial).
-Busca en **todas las sucursales**. Código inexistente o con formato inválido
-→ `404 Gift card no encontrada`. Úsalo antes de cobrar con ella (mostrar
-`available`) o de anularla.
+`code` acepta **el enlace escaneado del QR, el token o el código** (con o
+sin guiones, en cualquier mayúscula). Va en el **body**, nunca en la URL
+(quedaría en logs e historial). Busca en **todas las sucursales**.
+Inexistente o con formato inválido → `404 Gift card no encontrada`. Úsalo
+antes de cobrar con ella (mostrar `available`) o de anularla. **Guardá lo
+escaneado (sin mostrarlo) y mandalo tal cual** en el pago (§4) o la
+anulación (§5).
 
 ### Listado
 
@@ -199,9 +245,19 @@ Forma de una gift card (listado, detalle, lookup, venta y anulación):
 ```jsonc
 {
   "id": 12,
-  "code": "GC-7K3P-9QXM",          // o "GC-****-9QXM" según quién mira; null si pending_payment/cancelled
+  "code": "GC-****-9QXM",          // el personal lo ve siempre enmascarado (§0); null si pending_payment/cancelled
   "maskedCode": "GC-****-9QXM",    // null si pending_payment/cancelled
-  "amount": "300.00",
+  "shareUrl": null,                // el personal nunca recibe el enlace (§0)
+  "recipientName": "María", "senderName": "Juan", "message": "¡Feliz Navidad!",  // null si no se pusieron
+  "email": "cliente@gmail.com",    // a dónde se mandó (obligatorio en tienda desde el 11/12)
+  "emailUpdatedAt": null,          // la última corrección del correo (§12); null = nunca
+  "emailUpdatedBy": null,          // { id, name } del ADMIN/SUPERVISOR que lo corrigió
+  "emailUpdateNote": null,
+  "previousEmail": null,           // el correo que tenía antes de la corrección
+  "amount": "300.00",              // lo cobrado (factura, caja, devolución al anularla)
+  "bonusAmount": "0.00",           // el bono que regala la tienda (§10.1); 0.00 = sin bono o todavía sin pagar
+  "bonusMin": null, "bonusMax": null,   // el rango del bono (se sortea al pagarla; fijo = iguales)
+  "type": { "id": 2, "name": "Clásica" },   // el tipo con que se vendió (nombre de ese momento); null si es de antes del catálogo
   "status": "active",              // pending_payment | active | voided | cancelled
   "channel": "in_store",           // in_store | online
   "paymentType": "cash",           // cash | card | qr (tienda) — qr | card_online (web)
@@ -210,8 +266,9 @@ Forma de una gift card (listado, detalle, lookup, venta y anulación):
   "expiresAt": "2027-11-26T04:00:00.000Z", // medianoche de Bolivia en que deja de valer
                                    // (cobrada el 25/11/2026 con 12 meses → vale todo el 25/11/2027:
                                    // mostrar "vence el 25/11/2027"). null = no vence
+  "value": "300.00",               // lo que vale: amount + bonusAmount (mostrar este como valor)
   "used": "120.00",
-  "balance": "180.00",
+  "balance": "180.00",             // value − used
   "expired": false,
   "available": "180.00",
   "expiredBalance": "0.00",
@@ -227,13 +284,20 @@ Forma de una gift card (listado, detalle, lookup, venta y anulación):
   "canCancel": false,              // true solo si pending_payment: se puede descartar (§2.3)
   "cancelledAt": null,             // descartada sin pagar
   "cancelledBy": null,             // { id, name } del cajero; null si la descartó el cliente web
-  "factura": {                     // factura de emisión actual; null si todavía no hay
+  "factura": {                     // factura de emisión actual COMPLETA; null si todavía no hay.
+                                   // Misma forma que la `factura` de GET /orders/:id: todas sus
+                                   // columnas (montoTotal, nombreRazonSocial, numeroDocumento,
+                                   // codigoMetodoPago, leyenda, fechaEmision, cuf, estado…) + `detalles`
     "id": 900, "numeroFactura": 321, "cuf": "...", "estado": "VALIDADA",
-    "codigoEmision": "...", "fechaEmision": "..."
-  },
+    "codigoEmision": "...", "fechaEmision": "...", "montoTotal": "300.00", "...": "...",
+    "detalles": [                  // una sola línea: GC-001 "GIFT CARD – FACTURA PREPAGADA"
+      { "codigoProducto": "GC-001", "descripcion": "GIFT CARD – FACTURA PREPAGADA", "cantidad": 1, "...": "..." }
+    ]
+  },                               // (el listado sigue con la corta: { id, numeroFactura, estado })
   "redemptions": [                 // solo en el detalle y la anulación
     {
       "id": 3, "amount": "120.00", "createdAt": "...",
+      "bonusAmount": "0.00",       // de amount, la parte de bono (va como descuento en la factura de la venta)
       "voidedAt": null,            // con fecha = ese consumo se reemplazó (cambió la forma de pago
                                    // de la venta o se canceló la edición): no cuenta en el saldo
       "counted": true,             // si cuenta en el saldo (`used`): misma regla que el backend
@@ -267,9 +331,12 @@ junto con el efectivo, datáfono o QR. Ver
 PUT /orders/:id/payment
 {
   "payments": [ { "method": "cash", "amount": 200 } ],
-  "giftCard": { "code": "GC-7K3P-9QXM", "amount?": 300 }
+  "giftCard": { "code": "<lo escaneado del QR>", "amount?": 300 }
 }
 ```
+
+`giftCard.code` acepta el enlace escaneado del QR (lo normal en caja), el
+token o el código.
 
 - **Una gift card por venta.** Sin `amount` usa todo lo que alcance (su
   saldo, hasta lo que quede por cobrar). Con `amount`, exactamente eso.
@@ -299,7 +366,37 @@ Errores de la gift card en ese `PUT`:
 La factura de esa venta lleva lo pagado con gift card en `montoGiftCard`
 (no paga IVA otra vez: ya lo pagó al venderse) y el método de pago combinado
 (p. ej. 35 = efectivo + gift card). El PDF muestra "(-) MONTO GIFT CARD" y
-"MONTO A PAGAR". Nada que hacer en el front.
+"MONTO A PAGAR". Si la gift card tiene bono, la parte de bono va como
+descuento adicional y no en `montoGiftCard` (§10.1). Nada que hacer en el
+front.
+
+### 4.1 Usarla en una compra web
+
+El cliente la aplica **después de crear la orden**, en el paso de pago web —
+el detalle completo (respuesta, `nextStep`, QR ya generados) está en
+[04-cart-checkout-payments.md](04-cart-checkout-payments.md) "Paso de pago web":
+
+```
+PUT /web-page/orders/:id/payment              (el token con que se creó la orden)
+{ "method": "qr" | "card_online", "giftCard?": { "code": "GC-7K3P-9QXM", "amount?": 100 } }
+```
+
+- **Mismas reglas que en tienda**: una por compra, sin `amount` usa todo lo
+  que alcance, repetir reemplaza, sin `giftCard` la saca, el saldo vuelve si la
+  orden vence o se cancela. Sirve aunque la venta de gift cards esté apagada.
+- **No paga el envío** (lo indicó el contador): cubre como máximo las
+  prendas; el envío va siempre por QR o tarjeta (`400` si `amount` supera las
+  prendas).
+- **Si paga todo** (solo una orden sin envío), la orden queda `paid` en esa
+  misma llamada (`nextStep: "done"`): sin QR ni tarjeta.
+- **Solo mientras la orden esté en QR**: elegida la tarjeta, el pago queda fijo
+  (`409`). Pedí el código antes de pasar a tarjeta.
+- **Errores distintos a los de tienda** (el código se tipea en una página
+  pública): no existe, sin pagar, anulada o descartada → todos
+  `400 Código de gift card inválido`; `409 La gift card está vencida`;
+  `409 La gift card no tiene saldo`; `400 La gift card solo tiene Bs X de
+  saldo`. Sin el `#id` de la gift card.
+- **Límite de intentos**: 10 por minuto y 60 por hora por IP → `429`.
 
 ## 5. Anular (devolución)
 
@@ -310,8 +407,8 @@ POST /gift-cards/:id/void                                   (M, C)
 ```
 
 **`code` es obligatorio**: la gift card es al portador, así que para
-devolver la plata hay que tenerla en la mano. Pedirle al cliente el código
-(se acepta como se tipea) y mandarlo; si no es el de `:id` →
+devolver la plata hay que tenerla en la mano. **Escanear su QR** (o que el
+cliente dicte el código) y mandarlo tal cual; si no es el de `:id` →
 `403 El código no es el de la gift card #N`. El código enmascarado del
 listado no sirve.
 
@@ -342,7 +439,7 @@ paquete` (emitida en contingencia), `409 … REVERTIDA …`.
 | `VALIDADA` | ✅ (se anula en SIAT; puede fallar si pasó el plazo) |
 | `PENDIENTE`, `ENVIADA`, `OBSERVADA`, `REVERTIDA` | ❌ |
 
-Pantalla sugerida: "Anular gift card" pide el código y el motivo, confirma "Devolver
+Pantalla sugerida: "Anular gift card" pide escanear el QR y el motivo, confirma "Devolver
 Bs X en efectivo de tu caja" y deshabilita el botón mientras dura la
 request (puede tardar unos segundos por SIAT).
 
@@ -378,21 +475,36 @@ card`): se anula anulando la gift card (§5), que devuelve la plata.
 
 ```
 GET /web-page/gift-cards/config               (público)
-→ { "enabled": true, "minAmount": "300.00", "validityMonths": 12 }
+→ {
+    "enabled": true,
+    "validityMonths": 12,
+    "types": [                      // los que se ofrecen en la web, en orden
+      { "id": 1, "name": "Clásica", "description": null, "fixedAmount": "500.00", "minAmount": null, "maxAmount": null, "bonusAmount": "50.00", "bonusMin": null, "bonusMax": null, "soldOut": false, "coverImageUrl": "https://..." },
+      { "id": 5, "name": "Gold VIP", "description": "...", "fixedAmount": null, "minAmount": "5000.00", "maxAmount": null, "bonusAmount": null, "bonusMin": "250.00", "bonusMax": "300.00", "soldOut": false, "coverImageUrl": null }
+    ]
+  }
 ```
 
 `enabled: false` → ocultar la compra. `validityMonths: null` = no vence.
+`minAmount` de antes ya no viene. Cada tipo: monto fijo (`fixedAmount`) o
+libre (`minAmount` y `maxAmount`, que puede ser `null` = sin máximo); con
+`soldOut: true` mostrarlo agotado. Bono (§10.1): `bonusAmount` fijo, o
+aleatorio entre `bonusMin` y `bonusMax`; mostrarlo al elegir ("Pagás 500,
+recibís 550" / "Bono sorpresa de +40 a +55"). `coverImageUrl`: la portada
+del tipo, para mostrarlo al elegir.
 
 ### Comprar
 
 ```
 POST /web-page/gift-cards                     (token customer o guest)
 {
-  "amount": 500,
+  "typeId": 2,                                 // un tipo de "types" de la config
+  "amount?": 5000,                             // solo si el tipo es de monto libre
   "branchId": 3,                               // una sucursal online (GET /web-page/branches)
   "payment_type": "qr" | "card_online",
   "billing": { "ci": "...", "name": "...", "codigoTipoDocumentoIdentidad": 1, ... },
-  "email?": "cliente@gmail.com"
+  "email?": "cliente@gmail.com",
+  "recipientName?": "María", "senderName?": "Juan", "message?": "¡Feliz Navidad!"   // igual que en tienda (§2)
 }
 → GiftCard (vista del cliente, status "pending_payment", code null)
 ```
@@ -460,9 +572,18 @@ Vista del cliente (sin datos del staff):
 {
   "id": 12,
   "code": "GC-7K3P-9QXM",        // completo solo si está active; enmascarado si voided; null si pending/cancelled
-  "amount": "500.00", "status": "active", "paymentType": "qr",
+  "shareUrl": "https://.../w/gift-cards/v/Xk2…",  // solo si está active (§9)
+  "imageUrl": "https://.../api/web-page/gift-cards/view/Xk2…/image",  // la imagen entera; solo si está active
+  "imageCoverUrl": "https://.../image?part=cover", "imageInfoUrl": "https://.../image?part=info",  // cada parte (§9)
+  "typeName": "Clásica",         // null si es de antes del catálogo
+  "recipientName": "María", "senderName": "Juan", "message": "¡Feliz Navidad!",
+  "amount": "500.00",            // lo que pagó
+  "bonusAmount": "50.00",        // el bono (0.00 = sin bono, o todavía sin pagar: se sortea al pagarla)
+  "bonusMin": "40.00", "bonusMax": "55.00",   // el rango del bono (fijo = iguales; null = sin bono): "+40 a +55" mientras espera el pago
+  "value": "550.00",             // lo que vale: mostrar este
+  "status": "active", "paymentType": "qr",
   "createdAt": "...", "activatedAt": "...", "expiresAt": "...",
-  "used": "0.00", "balance": "500.00", "expired": false, "available": "500.00",
+  "used": "0.00", "balance": "550.00", "expired": false, "available": "550.00",
   "qrExpiresAt": null, "paymentExpired": null,
   "canCancel": false,            // true = pending_payment: se puede descartar
   "cancelledAt": null,
@@ -471,8 +592,9 @@ Vista del cliente (sin datos del staff):
 }
 ```
 
-Al pagarse, el backend manda el código por correo al `email`. Un invitado
-solo ve las de su sesión.
+Al pagarse, el backend manda la tarjeta por correo al `email` (con la
+personalización y el enlace, §9). Un invitado solo ve las de su sesión: si la
+pierde, la tarjeta sigue en su correo (el enlace).
 
 ## 8. Caja
 
@@ -490,3 +612,305 @@ solo ve las de su sesión.
   CARD" (no se suma al medio de la venta).
 
 Ver [07-branches-daily-cash-billing.md](07-branches-daily-cash-billing.md).
+
+## 9. Personalización, correo, imagen y página de la tarjeta
+
+**Personalización.** Al vender en tienda (§2) o comprar en la web (§7):
+`recipientName` (para quién, máx. 60), `senderName` (de parte de quién, máx.
+60) y `message` (**máx. 150** desde el 11/12: entra en el recuadro de la
+tarjeta). Todo opcional; un texto de solo espacios queda vacío; más largo →
+`400`. No se editan después.
+
+**La imagen de la tarjeta.** La arma el backend (1600 × 1224, JPEG) con dos
+partes de 1600 × 600 apiladas, separadas por una franja blanca de 24 px (como
+en el diseño). La grilla de la información (abajo) se mide sobre su propia
+parte de 1600 × 600, no sobre la imagen entera:
+
+| Parte | Qué es |
+|---|---|
+| Portada (arriba) | la imagen `coverImageUrl` del tipo, tal cual |
+| Información (abajo) | el fondo `backgroundImageUrl` del tipo y, encima, lo que pone el backend |
+
+Lo que pone el backend en la parte de información (posiciones fijas, sobre
+1600 × 600; el **fondo tiene que respetarlas**, pasárselas al diseñador):
+
+| Dato | Dónde (px) |
+|---|---|
+| Nombre del tipo ("Monero essential") | centrado en x 785, línea base y 95 |
+| Monto ("300 Bs.") | desde x 40, línea base y 372, hasta x 690 |
+| Bono ("+50") | arriba del número, sobre su final |
+| "De parte de:" / "Para:" | x 40 (etiqueta) y 215 (nombre), líneas base y 420 / 462 |
+| "Válido hasta:" y la fecha (o "No vence") | x 565 y 790, línea base y 552 |
+| QR (el enlace de la tarjeta) | cuadrado de 232 px en x 745, y 172 (fondo blanco) |
+| Mensaje (letra oscura) | recuadro claro desde x 1135, 425 de ancho, renglones con línea base y 200 / 278 / 356 / 434 / 512 |
+
+Letras claras (`#EDE4D8`) sobre el fondo; el mensaje en oscuro (`#2F3B33`),
+así que **el recuadro del mensaje tiene que ser claro** en el fondo. Sin
+portada o sin fondo subidos, esa parte sale lisa en verde (con el recuadro
+claro). Las letras son provisorias (Noto Serif / Noto Sans) hasta que pasen
+las del diseño. **El código nunca se dibuja**: solo el QR.
+
+**Correo.** Apenas la gift card queda activa (tienda: al venderla en
+efectivo/datáfono o al pagarse el QR; web: al pagarse), el backend manda a
+`email` la tarjeta: dentro del correo las dos partes como dos imágenes con un
+espacio entre ellas (toma el color del correo, también en modo oscuro) y
+adjunta la imagen entera (con la franja blanca, para descargar o reenviar por
+WhatsApp), para quién / de
+parte de quién, el mensaje, el valor, el vencimiento, el código (para usarla
+en la web) y el enlace a su página. Si el correo falla, la venta no se
+afecta (queda en el log); se reenvía con §12. **El saludo**: con "Para"
+(`recipientName`) le habla a quien la recibe ("Hola María, Juan te regaló una
+Gift Card Monero…"), así sirve si el correo es el suyo o si el comprador lo
+reenvía; sin "Para", al comprador ("Hola {nombre de la factura}, gracias por
+tu compra…"). En tienda conviene pedir "Para" cuando es un regalo.
+
+**Página de la tarjeta (enlace).** Cada gift card tiene un enlace
+(`shareUrl`), `{FRONTEND_URL}/w/gift-cards/v/<token>`: es lo que lleva el QR.
+**Esa página es nueva en el front** (la ruta es una propuesta: si la
+cambian, avisar). La página pide sus datos sin login:
+
+```
+GET /web-page/gift-cards/view/:token          (público)
+→ {
+    "code": "GC-7K3P-9QXM",       // completo si está active; "GC-****-9QXM" si voided
+    "imageUrl": "https://.../api/web-page/gift-cards/view/Xk2…/image",              // la entera; null si no está active
+    "imageCoverUrl": "https://.../api/web-page/gift-cards/view/Xk2…/image?part=cover", // la portada sola
+    "imageInfoUrl": "https://.../api/web-page/gift-cards/view/Xk2…/image?part=info",   // la información sola
+    "status": "active",           // active | voided
+    "typeName": "Clásica",
+    "value": "550.00",            // lo que vale (cobrado + bono): mostrar este
+    "amount": "500.00",           // lo cobrado
+    "bonusAmount": "50.00",       // el bono (0.00 = sin bono)
+    "recipientName": "María", "senderName": "Juan", "message": "¡Feliz Navidad!",
+    "activatedAt": "...",
+    "expiresAt": "...",           // medianoche en que deja de valer (mostrar el día anterior)
+    "expired": false,
+    "available": "550.00"         // lo que se puede usar hoy (0 si venció o está anulada)
+  }
+404 = token inexistente, o gift card sin pagar o descartada
+
+GET /web-page/gift-cards/view/:token/image[?part=cover|info]    (público)
+→ la imagen (image/jpeg): sin part, la entera (1600 × 1224, con la franja
+  blanca); part=cover / info, cada parte sola (1600 × 600).
+  400 = part inválido; 404 si no está activa. Límite de intentos por IP (429)
+```
+
+Mostrar **las dos partes** (`imageCoverUrl` arriba, `imageInfoUrl` abajo)
+con un espacio entre ellas (`gap` en CSS, ~1,5 % del ancho; en la imagen
+entera son 24 px sobre 1600): así el espacio toma el color de la página,
+cualquiera sea. El botón de **descargar / compartir** usa `imageUrl` (la
+entera, con la franja blanca: al reenviarla por WhatsApp siempre se ve bien).
+Junto a la tarjeta, el saldo disponible y el código (para usarla en la web).
+El QR ya va en la imagen: no hace falta generarlo en el front.
+
+**Dónde ve el cliente su código** (para escribirlo en el checkout web): en el
+correo (escrito debajo de la imagen), en esta página y en "mis gift cards"
+(compras web con cuenta). En la imagen no está, solo el QR.
+
+**Sugerido: botón "Usar en la tienda online"** en esta página (solo si
+`available > 0`), que lleve al checkout con la gift card ya cargada, p. ej.
+`/checkout?giftCard=<token>`. El checkout manda ese token tal cual en
+`giftCard.code` del paso de pago web (`PUT /web-page/orders/:id/payment`, doc
+04): acepta el código, el enlace o el token, así que el cliente no tipea nada.
+No hace falta nada más del backend.
+
+**Compartir por WhatsApp** (lo hace el front, sin backend): un botón que
+abre `https://wa.me/?text=<mensaje + shareUrl>`. **Solo en la web** ("mis
+gift cards", la página de pago confirmado y la página pública): el POS ya no
+recibe el enlace.
+
+**Es al portador.** El enlace, el QR y la imagen valen lo mismo que el
+código: quien los tenga puede usar el saldo. Por eso solo se le dan al
+dueño. Las gift cards de antes de los enlaces no tienen enlace ni imagen
+(`shareUrl` y las tres `image*Url` en null).
+
+## 10. Tipos de gift card (catálogo)
+
+Los tipos (300 / 500 / 1.000 / 2.000, Gold VIP…) **los configura el admin**,
+no son fijos: toda venta (tienda o web) elige uno.
+
+```
+GET   /gift-card-types?active=&channel=in_store|online   (A, S, M, C)
+GET   /gift-card-types/:id                                (A, S, M, C)
+POST  /gift-card-types                                    (A, S)
+PATCH /gift-card-types/:id                                (A, S; solo lo que se manda)
+```
+
+Body de `POST` (en `PATCH` todo opcional; `null` borra un campo opcional):
+
+```jsonc
+{
+  "name": "Clásica",              // obligatorio, máx. 60, único (sin distinguir mayúsculas) → 409 si se repite
+  "description?": "...",           // máx. 300
+  "fixedAmount?": 500,             // monto fijo, O BIEN:
+  "minAmount?": 5000,              //   monto libre con mínimo
+  "maxAmount?": null,              //   y máximo opcional (null = sin máximo)
+  "bonusAmount?": 50,              // bono fijo en Bs (500 → vale 550), O BIEN:
+  "bonusMin?": 40,                 //   bono aleatorio de 5 en 5: mínimo (múltiplo de 5, desde 5)
+  "bonusMax?": 55,                 //   y máximo (múltiplo de 5, mayor que el mínimo); ninguno = sin bono
+  "stockLimit?": 50,               // tope de cuántas se venden; null = sin tope
+  "availableInStore?": true,       // por defecto true
+  "availableOnline?": true,        // por defecto true
+  "active?": true,                 // apagado: no se ofrece ni se vende (las vendidas siguen)
+  "sortOrder?": 1,                 // orden en el POS y la web (menor primero)
+  "coverImageUrl?": "https://.../api/multimedia/upload/portada.webp",  // portada (§9), 1600 × 600
+  "backgroundImageUrl?": "https://.../api/multimedia/upload/fondo.webp" // fondo de la información (§9), 1600 × 600
+}
+```
+
+- **Monto: fijo o libre, nunca los dos** (`400`). Para pasar uno de fijo a
+  libre: `{ "fixedAmount": null, "minAmount": 5000 }`.
+- **No se borra un tipo**: se desactiva (`active: false`).
+- **Imágenes**: se suben antes con `POST /multimedia` (A/S) y se manda la URL
+  que devuelve. Tienen que ser de **1600 × 600 px** (o la misma proporción,
+  ±2 %): otra medida o una URL que no sea de una subida → `400`.
+- Cambiar el nombre o el monto de un tipo **no toca las ya vendidas** (cada
+  gift card guarda su monto y el nombre del tipo al venderla).
+- **Tope (`stockLimit`)**: cuenta las ya cobradas. Al llegar, el tipo queda
+  agotado (`soldOut: true`, vender → `409`). Dos ventas a la vez sin pagar
+  pueden pasarlo por poco: es una guía de oferta, no un inventario exacto.
+- Respuesta de cada tipo:
+
+```jsonc
+{
+  "id": 2, "name": "Clásica", "description": null,
+  "fixedAmount": "500.00", "minAmount": null, "maxAmount": null,   // strings con 2 decimales
+  "bonusAmount": "50.00", "bonusMin": null, "bonusMax": null,      // los tres null = sin bono
+  "stockLimit": 50, "sold": 12, "remaining": 38, "soldOut": false, // remaining null = sin tope
+  "availableInStore": true, "availableOnline": true, "active": true,
+  "sortOrder": 1, "coverImageUrl": "https://...", "backgroundImageUrl": "https://...",
+  "createdAt": "...", "updatedAt": "...", "updatedBy": { "id": 1, "name": "Admin" }
+}
+```
+
+- **POS**: `GET /gift-card-types?active=true&channel=in_store` para elegir.
+  **Web**: los tipos vienen en `GET /web-page/gift-cards/config` (§7).
+- Listado de gift cards: nuevo filtro `GET /gift-cards?typeId=2`.
+
+**Vista previa del diseño** (nuevo 11/12): ver cómo queda la tarjeta antes de
+guardar el tipo. **No guarda nada.**
+
+```
+POST /gift-card-types/preview                  (A, S)
+{
+  "typeId?": 5,                  // toma de ese tipo lo que no se mande
+  "coverImageUrl?": "https://.../api/multimedia/upload/portada.webp",   // a probar; null = lisa
+  "backgroundImageUrl?": "https://.../api/multimedia/upload/fondo.webp", // a probar; null = liso
+  "typeName?": "Monero essential", "amount?": 300, "bonusAmount?": 50,
+  "recipientName?": "María", "senderName?": "Juan", "message?": "..."    // "" = sin ese texto
+}
+→ la imagen (image/jpeg, 1600 × 1224), igual a la de una tarjeta vendida
+400 = imagen que no es de POST /multimedia o no mide 1600 × 600 (mismo mensaje que al guardar)
+404 = typeId inexistente
+```
+
+- Lo que no se manda sale del tipo (`typeId`) o de un ejemplo: "Monero
+  essential", 300 Bs. +50, De parte de "Juan Carlos", Para "María Fernanda",
+  vence en un año y un mensaje de 148 caracteres (casi el máximo, para ver si
+  el recuadro aguanta el peor caso). Con un tipo de bono aleatorio muestra el
+  máximo del rango (el más ancho).
+- El QR es un enlace de ejemplo del mismo largo que uno real (no abre nada).
+- Flujo sugerido en la pantalla del tipo: subir portada/fondo con
+  `POST /multimedia` → `preview` con esas URLs (y `typeId` si es un tipo ya
+  creado) → mostrar la imagen (`URL.createObjectURL(blob)`) → si les gusta,
+  guardar con `POST`/`PATCH /gift-card-types`. Probar varios textos (nombres
+  largos, mensaje vacío) para ver que todo se lee sobre el fondo.
+
+### 10.1 Bono
+
+Cada tipo puede tener un **bono** que regala la tienda (desde el 11/12; el
+bono por porcentaje se eliminó):
+
+- **Fijo** (`bonusAmount`): Clásica 500 → siempre +50.
+- **Aleatorio** (`bonusMin` + `bonusMax`): un valor **de 5 en 5** dentro del
+  rango, cada uno con la misma chance. +40 a +55 → sale 40, 45, 50 o 55. Los
+  dos múltiplos de 5, el mínimo desde 5 y el máximo mayor (`400` si no).
+- **Uno solo** (`400` si vienen los dos; para cambiar, `null` en el que se
+  deja). Sin ninguno, sin bono.
+- **El bono se sortea al PAGARLA** (la sorpresa sale en el correo y en la
+  imagen). Mientras espera el pago, la gift card trae el rango
+  (`bonusMin`/`bonusMax`) y `bonusAmount: "0.00"`. La gift card guarda el
+  rango del tipo al crearse: cambiar el tipo después no la afecta.
+
+- **Se cobra lo de siempre**: el cliente paga `amount` (500), la caja recibe
+  500 y la factura de la venta de la gift card sale por 500, sin el bono
+  (lo indicó el contador).
+- **La tarjeta vale más**: `value` = `amount` + `bonusAmount` (550). El saldo
+  (`balance`, `available`) sale de `value`.
+- **Al usarla, el bono es un descuento en la factura de esa venta**, en
+  proporción a lo usado: una de 500 + 50 gastada en dos compras de 275 lleva
+  Bs 25 de descuento en cada factura, y "Monto Gift Card" Bs 250. Lo calcula
+  el backend; para el cliente y el cajero el uso no cambia (paga 275 con la
+  gift card y el saldo baja 275).
+- **Anularla devuelve lo cobrado** (500), nunca el bono.
+- Campos nuevos en las respuestas:
+  - gift card (staff, "mis gift cards", página pública): `bonusAmount`,
+    `bonusMin`/`bonusMax` (el rango), `value` (lo que vale; mostrar este como
+    "Gift card de Bs 550"). `amount` sigue siendo lo cobrado. El correo dice
+    el `value`.
+  - consumos (`GET /gift-cards/:id`): `bonusAmount` = la parte de bono de ese
+    consumo.
+  - ventas (`GET /orders`, `/orders/:id`, pasos de pago): `giftCardBonus` = de
+    `giftCardApplied`, cuánto fue bono (la venta entera si se editó).
+  - tipos (staff y `GET /web-page/gift-cards/config`): `bonusAmount`,
+    `bonusMin`, `bonusMax`, para mostrar "+Bs 50 de regalo" o "bono sorpresa
+    de +40 a +55" al elegirlo.
+- **Excel de ventas**: la columna "Gift card" es lo cobrado de la gift card;
+  el bono va en una columna nueva al final, "Bono gift card", y en la fila
+  "TOTAL BONO GIFT CARD (NO ES DINERO COBRADO)".
+
+## 11. Excel de gift cards
+
+```
+GET /gift-cards/export/exel?startDate=2026-12-01&endDate=2026-12-31   (A, S, M, C)
+→ archivo gift-cards.xlsx (descargar como el Excel de ventas o de cajas)
+```
+
+- **Filtros**: los mismos que el listado (`branchId`, `status`, `channel`,
+  `typeId`, `validity`, `issuedById`, `voidedById`, `search`), sin paginar,
+  más `startDate` / `endDate` sobre la **fecha de venta** (días de Bolivia,
+  ambos incluidos; solo `startDate` = ese día; al revés → `400`).
+- **Alcance**: M/C las de su sucursal; A/S todas o `?branchId=`.
+- **El código sale siempre enmascarado** (`GC-****-9QXM`), también para
+  A/S: el archivo se comparte y el código es al portador.
+- Tres hojas:
+  - **Gift cards**: una fila por gift card (tipo, canal, sucursal, quién la
+    vendió, cliente de la factura, para / de, medio de pago, estado, fechas,
+    válida hasta, cobrado, bono, valor, usado, saldo, disponible, saldo
+    vencido, factura y anulación). Las sin pagar o descartadas van en gris y
+    no suman; las anuladas suman solo lo cobrado. Al final: total cobrado,
+    devuelto por anulaciones y neto.
+  - **Por tipo**: el seguimiento de cada tipo: vendidas, activas, anuladas,
+    sin pagar, cobrado, devuelto, neto, bono otorgado, usado, disponible y
+    saldo vencido, con total.
+  - **Usos**: cada uso en una venta (número de venta, su estado, sucursal,
+    fecha, monto, de eso cuánto fue bono, si cuenta en el saldo). Los que no
+    cuentan (reemplazados o de una venta cancelada / vencida) en gris.
+
+## 12. Correo: reenviar y corregir
+
+Las gift cards se entregan **solo por correo** (§9).
+
+```
+POST /gift-cards/:id/resend                   (A, S, M, C — M/C solo de su sucursal; sin body)
+→ GiftCard + "sentTo": "cliente@gmail.com"
+```
+
+Reenvía la tarjeta **al mismo correo** (el cliente no la encontró, cayó en
+spam…). Solo una `active` (`409` si no); sin correo guardado → `409`; si el
+servidor de correo falla → `503 … vuelve a intentarlo`.
+
+```
+PATCH /gift-cards/:id/email                   (A, S)
+{ "email": "correcto@gmail.com", "note": "El cajero tipeó mal el correo" }
+→ GiftCard + "sentTo": "correcto@gmail.com" (null si todavía espera el pago)
+```
+
+Corrige un correo mal tipeado y le **reenvía la tarjeta al nuevo**. **Solo
+ADMIN/SUPERVISOR** y con `note` obligatoria: si el personal de caja pudiera
+cambiarlo, podría mandarse la tarjeta a sí mismo. Queda registrado en la
+gift card: `emailUpdatedAt`, `emailUpdatedBy { id, name }`,
+`emailUpdateNote` y `previousEmail` (mostrarlos en el detalle). Una
+`pending_payment` se corrige sin enviar nada (le llega al pagarse); anulada
+o descartada → `409`; el mismo correo → `400` (usar reenviar).
+

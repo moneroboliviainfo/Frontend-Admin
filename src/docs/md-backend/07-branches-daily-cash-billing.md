@@ -443,14 +443,18 @@ Las ventas **web** editadas tampoco se facturan solas: la factura automática
 se salta una venta cuya factura de antes de la edición sigue viva.
 - `usuario`, `descuentoAdicional` y `montoGiftCard` del body **se ignoran**:
   en la factura figura el usuario logueado, el monto es lo cobrado en la
-  orden (sale de sus items) y el `montoGiftCard` lo calcula el backend (ver
-  abajo).
+  orden (sale de sus items) y `montoGiftCard` y `descuentoAdicional` los
+  calcula el backend (ver abajo).
 
 **Gift card y pagos mixtos en la factura** (nada que mandar desde el front):
 - Lo pagado con gift card va en `montoGiftCard` (ya pagó el IVA al venderse
   la gift card): la factura sigue siendo por el total, pero el IVA es sobre
   el resto. El PDF agrega las líneas **"(-) MONTO GIFT CARD"** y **"MONTO A
   PAGAR"** (solo si se usó gift card).
+- Si la gift card tiene **bono**, la parte de bono de lo usado va como
+  **descuento adicional** (`descuentoAdicional`) y no en `montoGiftCard`: una
+  de 500 + 50 usada entera → descuento 50, `montoGiftCard` 500. Ver
+  [18](18-gift-cards.md) §10.1.
 - `codigoMetodoPago` es el código SIAT de la **combinación** de medios con
   que se pagó: p. ej. `1` efectivo, `2` tarjeta, `7` QR (SIAT lo llama
   transferencia bancaria), `27` gift card,

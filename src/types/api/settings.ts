@@ -22,7 +22,8 @@ export interface Settings {
   // cobren desde ahora
   giftCardValidityMonths: number | null
 
-  // Monto minimo de venta, en Bs. No hay maximo
+  // OBSOLETO desde el 09/12/2026: el monto lo define cada tipo de gift card
+  // (fijo o un rango). El back lo sigue mandando; el front ya no lo usa
   giftCardMinAmount: string | number
 
   // Codigos SIAT de la factura de emision, que define el contador. SIN los
@@ -39,7 +40,6 @@ export interface UpdateSettingsRequest {
   saleEditDays?: number
   giftCardsEnabled?: boolean
   giftCardValidityMonths?: number | null
-  giftCardMinAmount?: number
   giftCardCodigoProductoSin?: number | null
   giftCardUnidadMedida?: number | null
 }

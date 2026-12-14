@@ -155,6 +155,13 @@ de asumir que existe).
 ```
 POST /orders/cancel/:id      → CANCELLED, restaura stock y reserva (una venta cobrada, solo dentro de saleEditDays: ver 19 §6.0)
 ```
+Una venta cobrada **con factura viva** (en cualquiera de sus versiones) no se
+cancela: `409 La venta #N tiene la factura N° X (VALIDADA): anúlala primero
+(POST /facturacion/facturacion/anulacion) y después cancela la venta`. Con
+la factura `PENDIENTE`/`ENVIADA`/`OBSERVADA` (contingencia): esperar a que
+SIAT la valide. Con una `REVERTIDA`: la venta ya no se puede cancelar (el SIN
+no deja volver a anularla). Flujo en el front: "Anular factura" → "Cancelar
+venta". Una venta sin cobrar (`pending`) se cancela siempre.
 Cualquier estado (`PENDING`, `PAID`, `SENT`) menos ya cancelada/completada.
 Guarda quién y cuándo (`cancelledBy`, `cancelledAt`). Si la orden es la
 **réplica pendiente de una edición**, cancelarla **deshace la edición**: la
