@@ -256,10 +256,9 @@ export const writeToprinter = async (data: Uint8Array, pauseMs = 20): Promise<vo
   }
 }
 
-const textToBytes = (text: string): Uint8Array => {
-  const encoder = new TextEncoder()
-
-  const cleanText = text
+// La termica no imprime acentos ni simbolos raros: se reemplazan antes
+const sinAcentos = (text: string): string =>
+  text
     .replace(/á/g, 'a')
     .replace(/é/g, 'e')
     .replace(/í/g, 'i')
@@ -274,8 +273,7 @@ const textToBytes = (text: string): Uint8Array => {
     .replace(/Ñ/g, 'N')
     .replace(/°/g, 'o')
 
-  return encoder.encode(cleanText)
-}
+const textToBytes = (text: string): Uint8Array => new TextEncoder().encode(sinAcentos(text))
 
 export const printLine = async (text: string): Promise<void> => {
   const textBytes = textToBytes(text)
@@ -418,16 +416,86 @@ const generateQRCommand = (data: string): Uint8Array => {
   return combineBytes(modelCmd, sizeCmd, errorCmd, storeCmd, printCmd)
 }
 
+// ============================================
+// Armado de la factura, copiando la representacion grafica del SIAT
+// ============================================
+
+// El ticket se arma primero como una LISTA DE LINEAS y recien despues se
+// imprime: el formato queda descrito en un solo lugar, separado del envio de
+// comandos a la impresora.
+type LineaTermica = {
+  texto: string
+  align?: 'left' | 'center' | 'right'
+  bold?: boolean
+
+  // Las dos lineas del encabezado, lo unico agrandado del ticket
+  dobleAlto?: boolean
+
+  // El QR del SIAT: lo dibuja la impresora con su propio comando
+  qr?: string
+}
+
+// Ancho util en la fuente condensada (FONT_B) de una termica de 58 mm, que es
+// con la que se imprime la factura. Se usa para las reglas, para partir el CUF
+// y para alinear el importe a la derecha en la misma linea que su etiqueta.
+//
+// En una de 80 mm entra igual: el texto queda mas angosto, nada se corta
+const ANCHO_FACTURA = 42
+
+// Las dos reglas de la representacion grafica: la de guiones separa secciones,
+// la de puntos cierra el detalle antes de los totales
+const REGLA_SECCION = '- '.repeat(Math.floor(ANCHO_FACTURA / 2))
+const REGLA_FINA = '.'.repeat(ANCHO_FACTURA)
+
+// Etiqueta a la izquierda e importe pegado a la derecha, en UNA linea. Si no
+// entran juntos se parte en dos antes que descuadrar la columna
+const fila = (etiqueta: string, importe: string, bold = false): LineaTermica[] => {
+  const hueco = ANCHO_FACTURA - etiqueta.length - importe.length
+
+  if (hueco < 1) {
+    return [
+      { texto: etiqueta, bold },
+      { texto: importe.padStart(ANCHO_FACTURA), bold }
+    ]
+  }
+
+  return [{ texto: `${etiqueta}${' '.repeat(hueco)}${importe}`, bold }]
+}
+
+// Texto corrido cortado por PALABRAS: las leyendas se leen, partirlas a la
+// mitad de una palabra se ve mal
+const partirPorPalabras = (texto: string, ancho = ANCHO_FACTURA): string[] => {
+  const lineas: string[] = []
+  let actual = ''
+
+  for (const palabra of texto.split(/\s+/).filter(Boolean)) {
+    if (!actual.length) actual = palabra
+    else if (`${actual} ${palabra}`.length <= ancho) actual = `${actual} ${palabra}`
+    else {
+      lineas.push(actual)
+      actual = palabra
+    }
+  }
+
+  if (actual.length) lineas.push(actual)
+
+  return lineas
+}
+
+// Una cadena sin espacios (el CUF) se corta a lo ancho y punto
+const partirEnPedazos = (texto: string, ancho = ANCHO_FACTURA): string[] =>
+  texto.match(new RegExp(`.{1,${ancho}}`, 'g')) || [texto]
+
+const urlDeVerificacionSiat = (factura: Factura): string =>
+  `https://siat.impuestos.gob.bo/consulta/QR?nit=${factura.nitEmisor}&cuf=${factura.cuf}&numero=${factura.numeroFactura}&t=2`
+
+// La factura entera, linea por linea, tal como va a salir impresa.
 // `order`: la venta facturada, para el detalle del cobro (ver invoiceAmounts)
-export const printInvoiceBluetooth = async (raw: Factura, order?: Order | null): Promise<void> => {
+const construirFacturaTermica = (raw: Factura, order?: Order | null): LineaTermica[] => {
   // Decimales del back como numeros, detalles incluidos (ver normalizeFactura)
   const factura = normalizeFactura(raw)
   const totales = totalesDeFactura(factura)
   const cobro = cobroDeFactura(factura, order)
-
-  if (!isBluetoothConnected()) {
-    await connectBluetoothPrinter()
-  }
 
   const fechaEmision = formatDate(factura.fechaEmision)
   const horaEmision = formatTime(factura.fechaEmision)
@@ -435,163 +503,164 @@ export const printInvoiceBluetooth = async (raw: Factura, order?: Order | null):
   // "Son:" es lo que el cliente paga (con gift card, el total menos la tarjeta)
   const montoEnLetras = numeroALetras(totales.montoAPagar)
 
+  const lineas: LineaTermica[] = []
+  const centrado = (texto: string, bold = false) => lineas.push({ texto, align: 'center', bold })
+
+  // ENCABEZADO. Las dos primeras lineas son las unicas grandes del ticket. Va
+  // doble ALTO y no doble ancho: a doble ancho "CON DERECHO A CREDITO FISCAL"
+  // no entra en el papel y se parte
+  lineas.push({ texto: 'FACTURA', align: 'center', bold: true, dobleAlto: true })
+  lineas.push({ texto: 'CON DERECHO A CREDITO FISCAL', align: 'center', bold: true, dobleAlto: true })
+
+  centrado(factura.razonSocialEmisor)
+  centrado(`Sucursal No. ${factura.codigoSucursal}`)
+  centrado(`No. Punto de Venta ${factura.codigoPuntoVenta}`)
+  partirPorPalabras(factura.direccion).forEach(linea => centrado(linea))
+  centrado(`Tel. ${factura.telefono}`)
+  centrado(factura.municipio)
+
+  centrado(REGLA_SECCION)
+
+  // NIT, NUMERO Y CUF: el rotulo en negrita y el valor debajo, los dos del
+  // tamano del cuerpo (en la representacion grafica no van agrandados)
+  centrado('NIT', true)
+  centrado(factura.nitEmisor.toString())
+  centrado('FACTURA No', true)
+  centrado(factura.numeroFactura.toString())
+  centrado('COD. AUTORIZACION', true)
+  partirEnPedazos(factura.cuf).forEach(pedazo => centrado(pedazo))
+
+  centrado(REGLA_SECCION)
+
+  // DATOS DEL CLIENTE: etiqueta y valor en la misma linea
+  lineas.push({ texto: `NOMBRE/RAZON SOCIAL: ${factura.nombreRazonSocial}` })
+  lineas.push({
+    texto: `NIT/CI/CEX: ${factura.numeroDocumento}${factura.complemento ? '-' + factura.complemento : ''}`
+  })
+  lineas.push({ texto: `COD. CLIENTE: ${factura.codigoCliente}` })
+  lineas.push({ texto: `FECHA DE EMISION: ${fechaEmision} ${horaEmision}` })
+
+  centrado(REGLA_SECCION)
+
+  // DETALLE
+  centrado('DETALLE', true)
+
+  for (const detalle of factura.detalles) {
+    // Codigo y descripcion en una sola linea en negrita, como en el SIAT
+    partirPorPalabras(`${detalle.codigoProducto} - ${detalle.descripcion}`).forEach(linea =>
+      lineas.push({ texto: linea, bold: true })
+    )
+
+    lineas.push({ texto: ` Unidad de Medida: ${getUnidadMedidaLabel(detalle.unidadMedida)}` })
+
+    // Igual que la hoja: cantidad x precio - descuento, con el subtotal
+    // pegado a la derecha de la misma linea
+    lineas.push(
+      ...fila(
+        `${detalle.cantidad.toFixed(2)} X ${detalle.precioUnitario.toFixed(2)} - ${descuentoDeLinea(detalle).toFixed(2)}`,
+        detalle.subTotal.toFixed(2)
+      )
+    )
+  }
+
+  lineas.push({ texto: REGLA_FINA })
+
+  // TOTALES
+  lineas.push(...fila('SUBTOTAL Bs', totales.subtotal.toFixed(2)))
+  lineas.push(...fila('DESCUENTO Bs', totales.descuento.toFixed(2)))
+  lineas.push(...fila('TOTAL Bs', totales.total.toFixed(2)))
+  lineas.push(...fila('MONTO GIFT CARD Bs', totales.giftCard.toFixed(2)))
+  lineas.push(...fila('MONTO A PAGAR Bs', totales.montoAPagar.toFixed(2), true))
+  lineas.push(...fila('IMPORTE BASE CREDITO FISCAL Bs', totales.baseIva.toFixed(2), true))
+
+  // MONTO EN LETRAS: va suelto, con aire arriba, como en la representacion
+  lineas.push({ texto: '' })
+  lineas.push({ texto: `Son: ${montoEnLetras} Bolivianos` })
+
+  // FORMA DE PAGO: cuanto entro por cada medio (solo si cierra con lo
+  // facturado). No esta en la representacion grafica del SIAT; se arma con el
+  // mismo formato de los totales para que no desentone
+  if (cobro.length) {
+    lineas.push({ texto: '' })
+    lineas.push({ texto: 'FORMA DE PAGO', bold: true })
+
+    for (const linea of cobro) {
+      if (linea.monto === null) lineas.push({ texto: linea.nombre })
+      else lineas.push(...fila(linea.nombre, linea.monto.toFixed(2)))
+    }
+  }
+
+  centrado(REGLA_SECCION)
+
+  // LEYENDAS
+  partirPorPalabras(
+    'ESTA FACTURA CONTRIBUYE AL DESARROLLO DEL PAIS, EL USO ILICITO SERA SANCIONADO PENALMENTE DE ACUERDO A LEY'
+  ).forEach(linea => centrado(linea))
+
+  lineas.push({ texto: '' })
+  partirPorPalabras(factura.leyenda || '').forEach(linea => centrado(linea))
+
+  lineas.push({ texto: '' })
+
+  const tipoEmision =
+    factura.codigoEmision === 1
+      ? '"Este documento es la Representacion Grafica de un Documento Fiscal Digital emitido en una modalidad de facturacion en linea"'
+      : '"Este documento es la Representacion Grafica de un Documento Fiscal Digital emitido en una modalidad de facturacion fuera de linea"'
+
+  partirPorPalabras(tipoEmision).forEach(linea => centrado(linea))
+
+  lineas.push({ texto: '' })
+  lineas.push({ texto: '', align: 'center', qr: urlDeVerificacionSiat(factura) })
+
+  return lineas
+}
+
+export const printInvoiceBluetooth = async (raw: Factura, order?: Order | null): Promise<void> => {
+  const lineas = construirFacturaTermica(raw, order)
+
+  if (!isBluetoothConnected()) {
+    await connectBluetoothPrinter()
+  }
+
   try {
     await writeToprinter(ESC_POS.INIT)
     await new Promise(resolve => setTimeout(resolve, 100))
     await writeToprinter(ESC_POS.FONT_B)
 
-    // ENCABEZADO
-    await writeToprinter(ESC_POS.ALIGN_CENTER)
-    await writeToprinter(ESC_POS.BOLD_ON)
-    await writeToprinter(ESC_POS.TEXT_2X)
-    await printLine('FACTURA')
-    await writeToprinter(ESC_POS.TEXT_NORMAL)
-    await printLine('CON DERECHO A CREDITO FISCAL')
-    await writeToprinter(ESC_POS.BOLD_OFF)
+    for (const linea of lineas) {
+      if (linea.qr) {
+        await writeToprinter(ESC_POS.ALIGN_CENTER)
 
-    await printLine(factura.razonSocialEmisor)
-    await printLine(`${factura.nombreSucursal} ${factura.codigoSucursal}`)
-    await printLine(`No. Punto de Venta ${factura.codigoPuntoVenta}`)
-    await printLine(factura.direccion)
-    await printLine(`Tel. ${factura.telefono}`)
-    await printLine(factura.municipio)
+        try {
+          await writeToprinter(generateQRCommand(linea.qr))
+        } catch (qrError) {
+          // Impresora sin soporte de QR: queda la URL para tipearla
+          console.warn('QR no soportado, imprimiendo URL:', qrError)
+          await printLine('Verifique en:')
 
-    await writeToprinter(ESC_POS.LINE_SEPARATOR)
+          for (const pedazo of partirEnPedazos(linea.qr)) {
+            await printLine(pedazo)
+          }
+        }
 
-    // NIT Y FACTURA
-    await writeToprinter(ESC_POS.BOLD_ON)
-    await printLine('NIT')
-    await writeToprinter(ESC_POS.TEXT_2H)
-    await printLine(factura.nitEmisor.toString())
-    await writeToprinter(ESC_POS.TEXT_NORMAL)
-    await printLine('FACTURA No')
-    await writeToprinter(ESC_POS.TEXT_2X)
-    await printLine(factura.numeroFactura.toString())
-    await writeToprinter(ESC_POS.TEXT_NORMAL)
-    await writeToprinter(ESC_POS.BOLD_OFF)
+        continue
+      }
 
-    // CUF
-    await printLine('COD. AUTORIZACION')
-    const cuf = factura.cuf
-    const cufChunks = cuf.match(/.{1,32}/g) || [cuf]
-
-    for (const chunk of cufChunks) {
-      await printLine(chunk)
-    }
-
-    await writeToprinter(ESC_POS.LINE_SEPARATOR)
-
-    // DATOS CLIENTE
-    await writeToprinter(ESC_POS.ALIGN_LEFT)
-    await printLine(`NOMBRE: ${factura.nombreRazonSocial}`)
-    await printLine(`NIT/CI: ${factura.numeroDocumento}${factura.complemento ? '-' + factura.complemento : ''}`)
-    await printLine(`COD. CLIENTE: ${factura.codigoCliente}`)
-    await printLine(`FECHA: ${fechaEmision} ${horaEmision}`)
-
-    await writeToprinter(ESC_POS.LINE_SEPARATOR)
-
-    // DETALLE
-    await writeToprinter(ESC_POS.ALIGN_CENTER)
-    await writeToprinter(ESC_POS.BOLD_ON)
-    await printLine('DETALLE')
-    await writeToprinter(ESC_POS.BOLD_OFF)
-    await writeToprinter(ESC_POS.ALIGN_LEFT)
-
-    for (const detalle of factura.detalles) {
-      await writeToprinter(ESC_POS.BOLD_ON)
-      await printLine(`${detalle.codigoProducto}`)
-      await writeToprinter(ESC_POS.BOLD_OFF)
-      await printLine(detalle.descripcion)
-      await printLine(`UM: ${getUnidadMedidaLabel(detalle.unidadMedida)}`)
-
-      // Igual que la hoja: cantidad x precio - descuento = subtotal. Antes decia
-      // "2 x 100 = 180" con el descuento abajo, y la cuenta no cerraba
-      const descuento = descuentoDeLinea(detalle)
-
-      await printLine(
-        `${detalle.cantidad.toFixed(2)} x ${detalle.precioUnitario.toFixed(2)} - ${descuento.toFixed(2)} = ${detalle.subTotal.toFixed(2)}`
+      await writeToprinter(
+        linea.align === 'center'
+          ? ESC_POS.ALIGN_CENTER
+          : linea.align === 'right'
+            ? ESC_POS.ALIGN_RIGHT
+            : ESC_POS.ALIGN_LEFT
       )
-    }
 
-    await writeToprinter(ESC_POS.LINE_SEPARATOR)
+      if (linea.dobleAlto) await writeToprinter(ESC_POS.TEXT_2H)
+      if (linea.bold) await writeToprinter(ESC_POS.BOLD_ON)
 
-    // TOTALES
-    await writeToprinter(ESC_POS.ALIGN_RIGHT)
-    await printLine(`SUBTOTAL Bs ${totales.subtotal.toFixed(2)}`)
-    await printLine(`DESCUENTO Bs ${totales.descuento.toFixed(2)}`)
-    await writeToprinter(ESC_POS.BOLD_ON)
-    await printLine(`TOTAL Bs ${totales.total.toFixed(2)}`)
-    await writeToprinter(ESC_POS.BOLD_OFF)
-    await printLine(`(-) GIFT CARD Bs ${totales.giftCard.toFixed(2)}`)
+      await printLine(linea.texto)
 
-    await writeToprinter(ESC_POS.BOLD_ON)
-    await printLine(`MONTO A PAGAR Bs ${totales.montoAPagar.toFixed(2)}`)
-    await printLine(`BASE IVA Bs ${totales.baseIva.toFixed(2)}`)
-    await writeToprinter(ESC_POS.BOLD_OFF)
-
-    // MONTO EN LETRAS
-    await writeToprinter(ESC_POS.ALIGN_LEFT)
-    await printLine(`Son: ${montoEnLetras} Bolivianos`)
-
-    // FORMA DE PAGO: cuanto entro por cada medio (solo si cierra con lo facturado)
-    if (cobro.length) {
-      await writeToprinter(ESC_POS.LINE_SEPARATOR)
-      await writeToprinter(ESC_POS.ALIGN_CENTER)
-      await printLine('FORMA DE PAGO')
-      await writeToprinter(ESC_POS.ALIGN_RIGHT)
-
-      for (const linea of cobro) {
-        await printLine(linea.monto === null ? linea.nombre : `${linea.nombre} Bs ${linea.monto.toFixed(2)}`)
-      }
-    }
-
-    await writeToprinter(ESC_POS.LINE_SEPARATOR)
-
-    // LEYENDA
-    await writeToprinter(ESC_POS.ALIGN_CENTER)
-    await printLine('ESTA FACTURA CONTRIBUYE AL')
-    await printLine('DESARROLLO DEL PAIS, EL USO')
-    await printLine('ILICITO SERA SANCIONADO')
-    await printLine('PENALMENTE DE ACUERDO A LEY')
-    await writeToprinter(ESC_POS.FEED_LINE)
-
-    const leyenda = factura.leyenda || ''
-    const leyendaChunks = leyenda.match(/.{1,32}/g) || [leyenda]
-
-    for (const chunk of leyendaChunks) {
-      await printLine(chunk)
-    }
-
-    await writeToprinter(ESC_POS.FEED_LINE)
-
-    const tipoEmision = factura.codigoEmision === 1
-      ? 'Documento Fiscal Digital emitido en modalidad de facturacion en linea'
-      : 'Documento Fiscal Digital emitido en modalidad de facturacion fuera de linea'
-
-    const tipoChunks = tipoEmision.match(/.{1,32}/g) || [tipoEmision]
-
-    for (const chunk of tipoChunks) {
-      await printLine(chunk)
-    }
-
-    // QR CODE
-    await writeToprinter(ESC_POS.FEED_LINE)
-    await writeToprinter(ESC_POS.ALIGN_CENTER)
-
-    const qrUrl = `https://siat.impuestos.gob.bo/consulta/QR?nit=${factura.nitEmisor}&cuf=${factura.cuf}&numero=${factura.numeroFactura}&t=2`
-
-    try {
-      const qrCommands = generateQRCommand(qrUrl)
-
-      await writeToprinter(qrCommands)
-    } catch (qrError) {
-      console.warn('QR no soportado, imprimiendo URL:', qrError)
-      await printLine('Verifique en:')
-      const urlChunks = qrUrl.match(/.{1,32}/g) || [qrUrl]
-
-      for (const chunk of urlChunks) {
-        await printLine(chunk)
-      }
+      if (linea.bold) await writeToprinter(ESC_POS.BOLD_OFF)
+      if (linea.dobleAlto) await writeToprinter(ESC_POS.TEXT_NORMAL)
     }
 
     // FINALIZAR
