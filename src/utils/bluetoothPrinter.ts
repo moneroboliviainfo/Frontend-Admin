@@ -87,10 +87,6 @@ const LF = 0x0a
 export const ESC_POS = {
   INIT: new Uint8Array([ESC, 0x40]),
 
-  // Font A: la fuente normal del hardware, la que se lee de lejos. 32
-  // caracteres por linea en un rollo de 58 mm
-  FONT_A: new Uint8Array([ESC, 0x4d, 0x00]),
-
   // Font B: fuente condensada del propio hardware — reduce el tamaño de letra
   // sin tocar el ancho de página ni los comandos de alineación (son independientes).
   FONT_B: new Uint8Array([ESC, 0x4d, 0x01]),
@@ -439,20 +435,12 @@ type LineaTermica = {
   qr?: string
 }
 
-// Ancho util del rollo: 32 caracteres en la fuente normal (FONT_A) de una
-// termica de 58 mm. Es el mismo que asumen el comprobante de recepcion y el
-// cierre de caja, y el largo de LINE_SEPARATOR.
+// Ancho util en la fuente condensada (FONT_B) de una termica de 58 mm, que es
+// con la que se imprime la factura. Se usa para las reglas, para partir el CUF
+// y para alinear el importe a la derecha en la misma linea que su etiqueta.
 //
-// La factura va en FONT_A y no en la condensada: entra menos texto por linea,
-// pero se lee de lejos, que es lo que importa en un mostrador.
-//
-// Se usa para las reglas, para partir el CUF y para alinear el importe a la
-// derecha en la misma linea que su etiqueta
-const ANCHO_FACTURA = 32
-
-// Las leyendas del pie van mas angostas que el resto, como en la
-// representacion grafica: un bloque centrado que no toca los bordes
-const ANCHO_LEYENDA = Math.round(ANCHO_FACTURA * 0.8)
+// En una de 80 mm entra igual: el texto queda mas angosto, nada se corta
+const ANCHO_FACTURA = 42
 
 // Las dos reglas de la representacion grafica: la de guiones separa secciones,
 // la de puntos cierra el detalle antes de los totales
@@ -554,18 +542,12 @@ const construirFacturaTermica = (raw: Factura, order?: Order | null): LineaTermi
   centrado(REGLA_SECCION)
 
   // DATOS DEL CLIENTE: etiqueta y valor en la misma linea
-  // Se cortan por palabras: con 32 caracteres, rotulo y valor no siempre
-  // entran juntos, y dejar que la impresora corte parte las palabras al medio
-  const datosDelCliente = [
-    `NOMBRE/RAZON SOCIAL: ${factura.nombreRazonSocial}`,
-    `NIT/CI/CEX: ${factura.numeroDocumento}${factura.complemento ? '-' + factura.complemento : ''}`,
-    `COD. CLIENTE: ${factura.codigoCliente}`,
-    `FECHA DE EMISION: ${fechaEmision} ${horaEmision}`
-  ]
-
-  for (const dato of datosDelCliente) {
-    partirPorPalabras(dato).forEach(linea => lineas.push({ texto: linea }))
-  }
+  lineas.push({ texto: `NOMBRE/RAZON SOCIAL: ${factura.nombreRazonSocial}` })
+  lineas.push({
+    texto: `NIT/CI/CEX: ${factura.numeroDocumento}${factura.complemento ? '-' + factura.complemento : ''}`
+  })
+  lineas.push({ texto: `COD. CLIENTE: ${factura.codigoCliente}` })
+  lineas.push({ texto: `FECHA DE EMISION: ${fechaEmision} ${horaEmision}` })
 
   centrado(REGLA_SECCION)
 
@@ -624,12 +606,11 @@ const construirFacturaTermica = (raw: Factura, order?: Order | null): LineaTermi
 
   // LEYENDAS
   partirPorPalabras(
-    'ESTA FACTURA CONTRIBUYE AL DESARROLLO DEL PAIS, EL USO ILICITO SERA SANCIONADO PENALMENTE DE ACUERDO A LEY',
-    ANCHO_LEYENDA
+    'ESTA FACTURA CONTRIBUYE AL DESARROLLO DEL PAIS, EL USO ILICITO SERA SANCIONADO PENALMENTE DE ACUERDO A LEY'
   ).forEach(linea => centrado(linea))
 
   lineas.push({ texto: '' })
-  partirPorPalabras(factura.leyenda || '', ANCHO_LEYENDA).forEach(linea => centrado(linea))
+  partirPorPalabras(factura.leyenda || '').forEach(linea => centrado(linea))
 
   lineas.push({ texto: '' })
 
@@ -638,7 +619,7 @@ const construirFacturaTermica = (raw: Factura, order?: Order | null): LineaTermi
       ? '"Este documento es la Representacion Grafica de un Documento Fiscal Digital emitido en una modalidad de facturacion en linea"'
       : '"Este documento es la Representacion Grafica de un Documento Fiscal Digital emitido en una modalidad de facturacion fuera de linea"'
 
-  partirPorPalabras(tipoEmision, ANCHO_LEYENDA).forEach(linea => centrado(linea))
+  partirPorPalabras(tipoEmision).forEach(linea => centrado(linea))
 
   lineas.push({ texto: '' })
   lineas.push({ texto: '', align: 'center', qr: urlDeVerificacionSiat(factura) })
@@ -656,7 +637,7 @@ export const printInvoiceBluetooth = async (raw: Factura, order?: Order | null):
   try {
     await writeToprinter(ESC_POS.INIT)
     await new Promise(resolve => setTimeout(resolve, 100))
-    await writeToprinter(ESC_POS.FONT_A)
+    await writeToprinter(ESC_POS.FONT_B)
 
     for (const linea of lineas) {
       if (linea.qr) {
