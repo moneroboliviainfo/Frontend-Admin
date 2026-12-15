@@ -448,18 +448,25 @@ const REGLA_SECCION = '- '.repeat(Math.floor(ANCHO_FACTURA / 2))
 const REGLA_FINA = '.'.repeat(ANCHO_FACTURA)
 
 // Etiqueta a la izquierda e importe pegado a la derecha, en UNA linea. Si no
-// entran juntos se parte en dos antes que descuadrar la columna
-const fila = (etiqueta: string, importe: string, bold = false): LineaTermica[] => {
+// entran juntos se parte en dos antes que descuadrar la columna.
+//
+// `dobleAlto` estira la letra sin ensancharla: la linea sigue entrando en el
+// papel, cosa que no pasaria a doble ancho
+const fila = (
+  etiqueta: string,
+  importe: string,
+  estilo: { bold?: boolean; dobleAlto?: boolean } = {}
+): LineaTermica[] => {
   const hueco = ANCHO_FACTURA - etiqueta.length - importe.length
 
   if (hueco < 1) {
     return [
-      { texto: etiqueta, bold },
-      { texto: importe.padStart(ANCHO_FACTURA), bold }
+      { texto: etiqueta, ...estilo },
+      { texto: importe.padStart(ANCHO_FACTURA), ...estilo }
     ]
   }
 
-  return [{ texto: `${etiqueta}${' '.repeat(hueco)}${importe}`, bold }]
+  return [{ texto: `${etiqueta}${' '.repeat(hueco)}${importe}`, ...estilo }]
 }
 
 // Texto corrido cortado por PALABRAS: las leyendas se leen, partirlas a la
@@ -523,10 +530,12 @@ const construirFacturaTermica = (raw: Factura, order?: Order | null): LineaTermi
 
   // NIT, NUMERO Y CUF: el rotulo en negrita y el valor debajo, los dos del
   // tamano del cuerpo (en la representacion grafica no van agrandados)
+  // El NIT y el numero son los datos con los que se identifica la factura: van
+  // a doble alto para que se encuentren de un vistazo en el rollo
   centrado('NIT', true)
-  centrado(factura.nitEmisor.toString())
+  lineas.push({ texto: factura.nitEmisor.toString(), align: 'center', bold: true, dobleAlto: true })
   centrado('FACTURA No', true)
-  centrado(factura.numeroFactura.toString())
+  lineas.push({ texto: factura.numeroFactura.toString(), align: 'center', bold: true, dobleAlto: true })
   centrado('COD. AUTORIZACION', true)
   partirEnPedazos(factura.cuf).forEach(pedazo => centrado(pedazo))
 
@@ -570,8 +579,11 @@ const construirFacturaTermica = (raw: Factura, order?: Order | null): LineaTermi
   lineas.push(...fila('DESCUENTO Bs', totales.descuento.toFixed(2)))
   lineas.push(...fila('TOTAL Bs', totales.total.toFixed(2)))
   lineas.push(...fila('MONTO GIFT CARD Bs', totales.giftCard.toFixed(2)))
-  lineas.push(...fila('MONTO A PAGAR Bs', totales.montoAPagar.toFixed(2), true))
-  lineas.push(...fila('IMPORTE BASE CREDITO FISCAL Bs', totales.baseIva.toFixed(2), true))
+
+  // Lo que el cliente paga es EL dato del ticket: el unico de los totales que
+  // va agrandado
+  lineas.push(...fila('MONTO A PAGAR Bs', totales.montoAPagar.toFixed(2), { bold: true, dobleAlto: true }))
+  lineas.push(...fila('IMPORTE BASE CREDITO FISCAL Bs', totales.baseIva.toFixed(2), { bold: true }))
 
   // MONTO EN LETRAS: va suelto, con aire arriba, como en la representacion
   lineas.push({ texto: '' })
@@ -586,7 +598,7 @@ const construirFacturaTermica = (raw: Factura, order?: Order | null): LineaTermi
 
     for (const linea of cobro) {
       if (linea.monto === null) lineas.push({ texto: linea.nombre })
-      else lineas.push(...fila(linea.nombre, linea.monto.toFixed(2)))
+      else lineas.push(...fila(linea.nombre, linea.monto.toFixed(2), { bold: true }))
     }
   }
 
