@@ -45,6 +45,7 @@ import GiftCardDetailsModal, { estadoDeLaGiftCard } from './GiftCardDetailsModal
 import SellGiftCardDialog from './SellGiftCardDialog'
 import VoidGiftCardDialog from './VoidGiftCardDialog'
 import FixGiftCardEmailDialog from './FixGiftCardEmailDialog'
+import { GiftCardSettingsDialog, GiftCardTypesDialog } from './GiftCardAdminDialogs'
 import ExportGiftCardsDialog from './ExportGiftCardsDialog'
 
 const money = (valor: string | number | null | undefined) => `Bs ${Number(valor ?? 0).toFixed(2)}`
@@ -77,6 +78,10 @@ const GiftCardsTable = () => {
   const [aAnular, setAAnular] = useState<GiftCard | null>(null)
   const [vendiendo, setVendiendo] = useState(false)
   const [exportandoExcel, setExportando] = useState(false)
+
+  // Administrar desde acá mismo: el catálogo de tipos y la configuración
+  const [viendoTipos, setViendoTipos] = useState(false)
+  const [configurando, setConfigurando] = useState(false)
   const [snackbar, setSnackbar] = useState<{ message: string; severity: 'success' | 'error' } | null>(null)
 
   const { data: tipos } = useGiftCardTypes()
@@ -134,15 +139,37 @@ const GiftCardsTable = () => {
           title='Gift cards'
           subheader='Tarjetas prepagadas: se venden acá y se usan como parte del pago de una venta.'
           action={
-            (isManager || isCashier) && (
-              <Button
-                variant='contained'
-                startIcon={<i className='tabler-gift' />}
-                onClick={() => setVendiendo(true)}
-              >
-                Vender gift card
-              </Button>
-            )
+            <Box className='flex items-center gap-2'>
+              {/* Administrar el catálogo y la configuración es de A/S: el
+                  backend le responde 403 al resto */}
+              {isAdminLike && (
+                <>
+                  <Button
+                    variant='outlined'
+                    startIcon={<i className='tabler-cards' />}
+                    onClick={() => setViendoTipos(true)}
+                  >
+                    Tipos de gift card
+                  </Button>
+
+                  <Tooltip title='Configuración de gift cards'>
+                    <IconButton onClick={() => setConfigurando(true)}>
+                      <i className='tabler-settings' />
+                    </IconButton>
+                  </Tooltip>
+                </>
+              )}
+
+              {(isManager || isCashier) && (
+                <Button
+                  variant='contained'
+                  startIcon={<i className='tabler-gift' />}
+                  onClick={() => setVendiendo(true)}
+                >
+                  Vender gift card
+                </Button>
+              )}
+            </Box>
           }
         />
 
@@ -411,6 +438,14 @@ const GiftCardsTable = () => {
           ...(typeId !== 'all' ? { typeId } : {}),
           ...(branchId ? { branchId } : {})
         }}
+        showMessage={showMessage}
+      />
+
+      <GiftCardTypesDialog open={viendoTipos} onClose={() => setViendoTipos(false)} />
+
+      <GiftCardSettingsDialog
+        open={configurando}
+        onClose={() => setConfigurando(false)}
         showMessage={showMessage}
       />
 

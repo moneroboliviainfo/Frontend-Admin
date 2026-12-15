@@ -9,7 +9,6 @@ import Alert from '@mui/material/Alert'
 
 import BranchRequestSettings from '@/views/Dashboard/settings/BranchRequestSettings'
 import SaleEditSettings from '@/views/Dashboard/settings/SaleEditSettings'
-import GiftCardSettings from '@/views/Dashboard/settings/GiftCardSettings'
 
 const SettingsPage = () => {
   const [snackbar, setSnackbar] = useState<{ message: string; severity: 'success' | 'error' } | null>(null)
@@ -26,9 +25,6 @@ const SettingsPage = () => {
       </Grid>
       <Grid size={{ xs: 12 }}>
         <SaleEditSettings showMessage={(message, severity) => setSnackbar({ message, severity })} />
-      </Grid>
-      <Grid size={{ xs: 12 }}>
-        <GiftCardSettings showMessage={(message, severity) => setSnackbar({ message, severity })} />
       </Grid>
 
       <Snackbar

@@ -23,6 +23,7 @@ import Button from '@mui/material/Button'
 import CircularProgress from '@mui/material/CircularProgress'
 import Divider from '@mui/material/Divider'
 import FormControlLabel from '@mui/material/FormControlLabel'
+import IconButton from '@mui/material/IconButton'
 import InputAdornment from '@mui/material/InputAdornment'
 import MenuItem from '@mui/material/MenuItem'
 import Switch from '@mui/material/Switch'
@@ -256,13 +257,16 @@ const GiftCardTypeDialog = ({ tipo, open, onClose, showMessage }: Props) => {
 
       <DialogContent>
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 5, mt: 1 }}>
+          {/* El asterisco marca lo que el backend exige: el nombre y el monto.
+              Todo lo demás tiene un valor por defecto razonable */}
           <CustomTextField
             fullWidth
-            label='Nombre'
+            label='Nombre *'
             placeholder='Clásica, Gold VIP…'
             value={nombre}
             error={!!nombre && nombreMal}
-            helperText='Es lo que ve el cliente al elegir. Máximo 60 caracteres y no se puede repetir.'
+            helperText={`Es lo que ve el cliente al elegir. No se puede repetir. ${nombre.trim().length}/60`}
+            inputProps={{ maxLength: 60 }}
             onChange={e => setNombre(e.target.value)}
           />
 
@@ -270,9 +274,11 @@ const GiftCardTypeDialog = ({ tipo, open, onClose, showMessage }: Props) => {
             fullWidth
             multiline
             rows={2}
-            label='Descripción (opcional)'
+            label='Descripción'
+            placeholder='Opcional: una línea que acompaña al nombre'
             value={descripcion}
             inputProps={{ maxLength: 300 }}
+            helperText={`Opcional · ${descripcion.trim().length}/300`}
             onChange={e => setDescripcion(e.target.value)}
           />
 
@@ -285,7 +291,7 @@ const GiftCardTypeDialog = ({ tipo, open, onClose, showMessage }: Props) => {
           <CustomTextField
             select
             fullWidth
-            label='Monto'
+            label='Tipo de monto *'
             value={tipoDeMonto}
             onChange={e => setTipoDeMonto(e.target.value as 'fijo' | 'libre')}
           >
@@ -296,7 +302,7 @@ const GiftCardTypeDialog = ({ tipo, open, onClose, showMessage }: Props) => {
           {tipoDeMonto === 'fijo' ? (
             <CustomTextField
               fullWidth
-              label='Monto'
+              label='Monto *'
               value={montoFijo}
               error={!!montoFijo && montoMal}
               onChange={e => setMontoFijo(e.target.value.replace(/[^0-9.,]/g, ''))}
@@ -305,7 +311,7 @@ const GiftCardTypeDialog = ({ tipo, open, onClose, showMessage }: Props) => {
           ) : (
             <Box className='flex flex-wrap gap-4'>
               <CustomTextField
-                label='Mínimo'
+                label='Mínimo *'
                 value={montoMin}
                 error={!!montoMin && montoMal}
                 onChange={e => setMontoMin(e.target.value.replace(/[^0-9.,]/g, ''))}
@@ -313,7 +319,7 @@ const GiftCardTypeDialog = ({ tipo, open, onClose, showMessage }: Props) => {
                 className='max-sm:is-full sm:is-[180px]'
               />
               <CustomTextField
-                label='Máximo (opcional)'
+                label='Máximo'
                 value={montoMax}
                 helperText='Vacío = sin tope'
                 onChange={e => setMontoMax(e.target.value.replace(/[^0-9.,]/g, ''))}
@@ -382,60 +388,68 @@ const GiftCardTypeDialog = ({ tipo, open, onClose, showMessage }: Props) => {
 
           <Divider textAlign='left'>
             <Typography variant='caption' color='text.secondary'>
-              DÓNDE Y CUÁNTAS
+              DÓNDE SE OFRECE
             </Typography>
           </Divider>
 
-          <CustomTextField
-            fullWidth
-            type='number'
-            label='Cuántas se venden como máximo (opcional)'
-            value={tope}
-            helperText={
-              tipo?.stockLimit
-                ? `Vendidas: ${tipo.sold}. Vacío = sin tope.`
-                : 'Al llegar al tope el tipo queda agotado y no se puede vender. Vacío = sin tope.'
-            }
-            onChange={e => setTope(e.target.value)}
-            inputProps={{ min: 1 }}
-          />
-
           <Box>
-            <FormControlLabel
-              control={<Switch checked={enTienda} onChange={e => setEnTienda(e.target.checked)} />}
-              label='Se vende en la tienda'
-            />
-            <FormControlLabel
-              control={<Switch checked={enLaWeb} onChange={e => setEnLaWeb(e.target.checked)} />}
-              label='Se vende en la web'
-            />
-            {!enTienda && !enLaWeb && (
-              <Typography variant='caption' color='error' sx={{ display: 'block' }}>
-                Tiene que venderse en algún lado.
-              </Typography>
-            )}
+            <Box className='flex flex-wrap gap-6'>
+              <FormControlLabel
+                control={<Switch checked={enTienda} onChange={e => setEnTienda(e.target.checked)} />}
+                label='En la tienda'
+              />
+              <FormControlLabel
+                control={<Switch checked={enLaWeb} onChange={e => setEnLaWeb(e.target.checked)} />}
+                label='En la web'
+              />
+            </Box>
+            <Typography variant='caption' color={!enTienda && !enLaWeb ? 'error' : 'text.secondary'}>
+              {!enTienda && !enLaWeb
+                ? 'Tiene que ofrecerse en algún lado.'
+                : 'Dónde puede elegirlo el cliente al comprar.'}
+            </Typography>
           </Box>
 
-          <Box className='flex flex-wrap items-center gap-6'>
+          <Box>
             <FormControlLabel
               control={<Switch checked={activo} onChange={e => setActivo(e.target.checked)} />}
               label='Activo'
             />
-            <CustomTextField
-              type='number'
-              label='Orden'
-              value={orden}
-              helperText='Menor aparece primero'
-              onChange={e => setOrden(e.target.value)}
-              className='is-[140px]'
-            />
+            <Typography variant='caption' color='text.secondary' sx={{ display: 'block' }}>
+              Apagado no se ofrece ni se puede vender. Las gift cards ya vendidas de este tipo siguen valiendo: un
+              tipo nunca se borra, se apaga.
+            </Typography>
           </Box>
 
-          {!activo && (
-            <Alert severity='info'>
-              Apagado no se ofrece ni se puede vender. Las gift cards ya vendidas de este tipo siguen valiendo.
-            </Alert>
-          )}
+          <Box className='flex flex-wrap gap-4'>
+            <Box>
+              <CustomTextField
+                type='number'
+                label='Tope de venta'
+                value={tope}
+                onChange={e => setTope(e.target.value)}
+                inputProps={{ min: 1 }}
+                className='is-[180px]'
+              />
+              <Typography variant='caption' color='text.secondary' sx={{ display: 'block' }}>
+                {tipo?.stockLimit ? `Vendidas: ${tipo.sold}. ` : ''}
+                Vacío = sin tope
+              </Typography>
+            </Box>
+
+            <Box>
+              <CustomTextField
+                type='number'
+                label='Orden'
+                value={orden}
+                onChange={e => setOrden(e.target.value)}
+                className='is-[140px]'
+              />
+              <Typography variant='caption' color='text.secondary' sx={{ display: 'block' }}>
+                Menor aparece primero
+              </Typography>
+            </Box>
+          </Box>
 
           <Divider textAlign='left'>
             <Typography variant='caption' color='text.secondary'>
@@ -513,10 +527,6 @@ const GiftCardTypeDialog = ({ tipo, open, onClose, showMessage }: Props) => {
             </Typography>
           </Box>
 
-          {previa && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={previa} alt='Así queda la tarjeta' style={{ width: '100%', borderRadius: 6 }} />
-          )}
         </Box>
       </DialogContent>
 
@@ -533,6 +543,36 @@ const GiftCardTypeDialog = ({ tipo, open, onClose, showMessage }: Props) => {
           {guardando ? 'Guardando...' : tipo ? 'Guardar cambios' : 'Crear tipo'}
         </Button>
       </DialogActions>
+
+      {/* La tarjeta armada, en su propia ventana: dentro del formulario
+          quedaba al final de todo y había que bajar hasta el fondo para
+          verla, con los campos que se estaban probando fuera de la vista */}
+      <Dialog open={!!previa} onClose={() => setPrevia(null)} maxWidth='sm' fullWidth>
+        <DialogTitle className='flex items-center justify-between'>
+          <span>Así queda la tarjeta</span>
+          <IconButton size='small' onClick={() => setPrevia(null)}>
+            <i className='tabler-x' />
+          </IconButton>
+        </DialogTitle>
+
+        <DialogContent>
+          {previa && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={previa} alt='Así queda la tarjeta' style={{ width: '100%', borderRadius: 6 }} />
+          )}
+
+          <Typography variant='caption' color='text.secondary' sx={{ display: 'block', mt: 2 }}>
+            La arma el servidor con datos de ejemplo, igual que una tarjeta vendida. Nada de esto se guardó
+            todavía.
+          </Typography>
+        </DialogContent>
+
+        <DialogActions>
+          <Button variant='contained' onClick={() => setPrevia(null)} fullWidth>
+            Seguir editando
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Dialog>
   )
 }

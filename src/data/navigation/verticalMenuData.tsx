@@ -77,20 +77,16 @@ const getFullMenuData = (): VerticalMenuDataType[] => [
   },
 
   /* Las gift cards se venden en el mostrador y se usan como parte del pago de
-     una venta: su lugar es Ventas, no Inventario (no son mercaderia) */
+     una venta: su lugar es Ventas, no Inventario (no son mercaderia).
+
+     El catalogo de tipos y la configuracion viven DENTRO de esta pantalla
+     (ver GiftCardAdminDialogs): quien las administra esta siempre ahi */
   {
     label: 'Gift cards',
     icon: 'tabler-gift',
     href: '/gift-cards'
   },
 
-  // El catalogo que decide que se puede vender: sin un tipo activo no se
-  // vende ninguna gift card. Solo A/S lo editan (ver menuPermissions)
-  {
-    label: 'Tipos de gift card',
-    icon: 'tabler-cards',
-    href: '/gift-card-types'
-  },
 
   {
     label: 'SIAT',
