@@ -6,11 +6,11 @@
 //
 //   - El monto no se escribe: se elige un TIPO del catálogo, y el tipo decide
 //     cuánto vale (fijo) o entre cuánto y cuánto (libre).
-//   - La tarjeta se entrega SOLO por correo. El personal nunca ve el código
-//     —ni el admin, ni quien la vendió—, así que no hay nada que mostrar,
-//     imprimir ni dictar. Por eso el correo es obligatorio y se pide dos
-//     veces: si se tipea mal, la tarjeta le llega a otra persona y solo
-//     ADMIN/SUPERVISOR pueden corregirlo.
+//   - La tarjeta se entrega por CORREO y por WHATSAPP. El personal nunca ve
+//     el código —ni el admin, ni quien la vendió—, así que no hay nada que
+//     mostrar, imprimir ni dictar. Por eso el correo y el celular son
+//     obligatorios y se piden dos veces: si se tipea mal uno, la tarjeta le
+//     llega a otra persona y solo ADMIN/SUPERVISOR pueden corregirlo.
 //
 // Dos caminos según el medio de pago:
 //   efectivo / tarjeta -> queda activa en el acto y el correo sale solo
@@ -43,6 +43,8 @@ import { useGiftCardTypes } from '@/hooks/useGiftCardTypes'
 import { useVerificarNit } from '@/hooks/useSales'
 import FacturaPrintMenu from '@/components/facturas/FacturaPrintMenu'
 import { CODIGO_CI, CODIGO_NIT, TIPOS_DOCUMENTO_IDENTIDAD } from '@/data/siat/tiposDocumentoIdentidad'
+import { telefonoParaMostrar, telefonoValido } from './telefono'
+import WhatsappGiftCardButton from './WhatsappGiftCardButton'
 import type { GiftCard } from '@/types/api/giftCards'
 import type { GiftCardType } from '@/types/api/giftCardTypes'
 
@@ -68,9 +70,11 @@ const bonoDelTipo = (tipo: GiftCardType) => {
 const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
   const { data: settings } = useAppSettings()
 
-  // Solo los que se ofrecen en tienda y están encendidos
+  // Los que se venden HOY en la tienda. Va `onSale` y no `active`: con
+  // `active` aparecerían también los programados para más adelante y los que
+  // ya terminaron su temporada, y venderlos da 409
   const { data: tipos, isLoading: cargandoTipos } = useGiftCardTypes(
-    { active: true, channel: 'in_store' },
+    { onSale: true, channel: 'in_store' },
     open
   )
 
@@ -89,6 +93,9 @@ const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
 
   const [email, setEmail] = useState('')
   const [emailOtraVez, setEmailOtraVez] = useState('')
+
+  const [celular, setCelular] = useState('')
+  const [celularOtraVez, setCelularOtraVez] = useState('')
 
   const [para, setPara] = useState('')
   const [deParteDe, setDeParteDe] = useState('')
@@ -131,6 +138,8 @@ const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
     setTipoDocumento(CODIGO_CI)
     setEmail('')
     setEmailOtraVez('')
+    setCelular('')
+    setCelularOtraVez('')
     setPara('')
     setDeParteDe('')
     setMensaje('')
@@ -208,6 +217,9 @@ const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
   const correoMal = !esCorreo(email)
   const correosDistintos = !!emailOtraVez && email.trim().toLowerCase() !== emailOtraVez.trim().toLowerCase()
 
+  const celularMal = !telefonoValido(celular)
+  const celularesDistintos = !!celularOtraVez && celular.trim() !== celularOtraVez.trim()
+
   const puedeVender =
     !!tipo &&
     !tipo.soldOut &&
@@ -218,7 +230,10 @@ const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
     (!esNit || nitEstado === 'valid') &&
     !correoMal &&
     !!emailOtraVez.trim() &&
-    !correosDistintos
+    !correosDistintos &&
+    !celularMal &&
+    !!celularOtraVez.trim() &&
+    !celularesDistintos
 
   const confirmar = async () => {
     if (!tipo) return
@@ -238,6 +253,7 @@ const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
           codigoTipoDocumentoIdentidad: tipoDocumento
         },
         email: email.trim(),
+        phone: celular.trim(),
         ...(para.trim() ? { recipientName: para.trim() } : {}),
         ...(deParteDe.trim() ? { senderName: deParteDe.trim() } : {}),
         ...(mensaje.trim() ? { message: mensaje.trim() } : {})
@@ -299,6 +315,14 @@ const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
             Decile al cliente que la busque en su correo (y en spam, por las dudas). Si no le llegó, desde el detalle
             de la gift card se puede <strong>reenviar</strong>.
           </Typography>
+
+          <Box className='flex flex-wrap items-center justify-between gap-2' sx={{ mt: 2 }}>
+            <Typography variant='body2' color='text.secondary'>
+              Celular: <strong>{telefonoParaMostrar(actual.phone || celular)}</strong>
+            </Typography>
+
+            <WhatsappGiftCardButton giftCard={actual} onMessage={showMessage} />
+          </Box>
 
           {Number(actual.bonusAmount ?? 0) > 0 && (
             <Typography variant='body2' sx={{ mt: 2 }}>
@@ -483,8 +507,8 @@ const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
           </Typography>
 
           <Alert severity='info'>
-            La gift card se entrega <strong>solo por correo</strong>: no hay código para imprimir ni dictar. Revisá la
-            dirección con el cliente antes de cobrar.
+            La gift card se entrega <strong>por correo y por WhatsApp</strong>: no hay código para imprimir ni
+            dictar. Revisá los dos datos con el cliente antes de cobrar.
           </Alert>
 
           <CustomTextField
@@ -506,6 +530,34 @@ const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
 
             // Pegar el primero saltearía justamente lo que se está evitando
             onPaste={e => e.preventDefault()}
+          />
+
+          {/* El celular también es obligatorio desde el 15/12: es por donde se
+              le manda la tarjeta por WhatsApp */}
+          <CustomTextField
+            fullWidth
+            label='Celular del cliente'
+            placeholder='70012345'
+            value={celular}
+            error={!!celular && celularMal}
+            helperText={
+              !!celular && celularMal
+                ? 'Un celular boliviano tiene 8 dígitos y empieza con 6 o 7. De otro país, con "+" adelante.'
+                : 'Para mandarle la tarjeta por WhatsApp'
+            }
+            onChange={e => setCelular(e.target.value)}
+            InputProps={{ startAdornment: <InputAdornment position='start'>+591</InputAdornment> }}
+          />
+
+          <CustomTextField
+            fullWidth
+            label='Repetir el celular'
+            value={celularOtraVez}
+            error={celularesDistintos}
+            helperText={celularesDistintos ? 'No coinciden' : 'Se pide dos veces a propósito'}
+            onChange={e => setCelularOtraVez(e.target.value)}
+            onPaste={e => e.preventDefault()}
+            InputProps={{ startAdornment: <InputAdornment position='start'>+591</InputAdornment> }}
           />
 
           <Divider />

@@ -35,6 +35,10 @@ type Props = {
   porCobrar: number
   isLoading?: boolean
   onCobrar: (partes: ParteDePago[], giftCard?: { code: string; amount: number }) => void
+
+  // Lo que el cajero escaneó con el lector antes de llegar al cobro: se busca
+  // solo, para no obligarlo a escanear de nuevo con el diálogo abierto
+  codigoEscaneado?: string | null
 }
 
 const money = (valor: number) => `Bs ${valor.toFixed(2)}`
@@ -46,7 +50,7 @@ const aNumero = (texto: string) => {
   return isNaN(valor) ? 0 : valor
 }
 
-const MixedPaymentPanel = ({ porCobrar, isLoading, onCobrar }: Props) => {
+const MixedPaymentPanel = ({ porCobrar, isLoading, onCobrar, codigoEscaneado }: Props) => {
   const [efectivo, setEfectivo] = useState('')
   const [tarjeta, setTarjeta] = useState('')
   const [qr, setQr] = useState('')
@@ -126,6 +130,22 @@ const MixedPaymentPanel = ({ porCobrar, isLoading, onCobrar }: Props) => {
       setErrorGiftCard(error?.response?.data?.message || 'No se encontró esa gift card')
     }
   }
+
+  // Con una tarjeta ya escaneada en el catálogo, el panel abre con ella
+  // puesta: el cajero escaneó una vez y alcanza
+  useEffect(() => {
+    if (!codigoEscaneado || giftCard) return
+
+    setCodigo(codigoEscaneado)
+    buscarGiftCard.mutate(codigoEscaneado, {
+      onSuccess: encontrada => {
+        setGiftCard(encontrada)
+        setCodigoUsado(codigoEscaneado)
+      }
+    })
+
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [codigoEscaneado])
 
   const quitarGiftCard = () => {
     setGiftCard(null)

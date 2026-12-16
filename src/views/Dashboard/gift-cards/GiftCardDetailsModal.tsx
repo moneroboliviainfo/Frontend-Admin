@@ -22,6 +22,8 @@ import CircularProgress from '@mui/material/CircularProgress'
 import tableStyles from '@core/styles/table.module.css'
 import { getEstadoLabel } from '@/views/Dashboard/sales/list/components/orderFormatters'
 import FacturaPrintMenu from '@/components/facturas/FacturaPrintMenu'
+import WhatsappGiftCardButton from './WhatsappGiftCardButton'
+import { telefonoParaMostrar } from './telefono'
 import { useFacturarGiftCard, useGiftCard, useResendGiftCard } from '@/hooks/useGiftCards'
 import { useUserRole } from '@/hooks/useUserRole'
 import type { GiftCard } from '@/types/api/giftCards'
@@ -31,7 +33,7 @@ type Props = {
   onClose: () => void
   onVoid: (giftCard: GiftCard) => void
   onCancel: (giftCard: GiftCard) => void
-  onFixEmail: (giftCard: GiftCard) => void
+  onFixContact: (giftCard: GiftCard, campo: 'email' | 'celular') => void
   showMessage: (message: string, severity: 'success' | 'error') => void
 }
 
@@ -66,7 +68,7 @@ const Fila = ({ etiqueta, children }: { etiqueta: string; children: React.ReactN
   </Box>
 )
 
-const GiftCardDetailsModal = ({ giftCard: fila, onClose, onVoid, onCancel, onFixEmail, showMessage }: Props) => {
+const GiftCardDetailsModal = ({ giftCard: fila, onClose, onVoid, onCancel, onFixContact, showMessage }: Props) => {
   const facturar = useFacturarGiftCard()
   const reenviar = useResendGiftCard()
   const { isAdminLike } = useUserRole()
@@ -149,9 +151,15 @@ const GiftCardDetailsModal = ({ giftCard: fila, onClose, onVoid, onCancel, onFix
                 : ' · no vence'}
           </Typography>
 
+          <Typography variant='caption' color='text.secondary' sx={{ display: 'block', mt: 1 }}>
+            Celular: {telefonoParaMostrar(giftCard.phone)}
+          </Typography>
+
           {/* Reenviar es de todos los roles; corregir la dirección, solo de
               admin y supervisor (si el cajero pudiera, podría mandársela a él) */}
           <Box className='flex flex-wrap gap-2' sx={{ mt: 3 }}>
+            <WhatsappGiftCardButton giftCard={giftCard} onMessage={showMessage} />
+
             {giftCard.status === 'active' && !!giftCard.email && (
               <Button
                 size='small'
@@ -165,12 +173,46 @@ const GiftCardDetailsModal = ({ giftCard: fila, onClose, onVoid, onCancel, onFix
             )}
 
             {isAdminLike && ['active', 'pending_payment'].includes(giftCard.status) && (
-              <Button size='small' startIcon={<i className='tabler-mail-cog' />} onClick={() => onFixEmail(giftCard)}>
-                Corregir correo
-              </Button>
+              <>
+                <Button
+                  size='small'
+                  startIcon={<i className='tabler-mail-cog' />}
+                  onClick={() => onFixContact(giftCard, 'email')}
+                >
+                  Corregir correo
+                </Button>
+
+                {/* También carga el celular de una vendida antes del 15/12,
+                    que sin eso no se puede mandar por WhatsApp */}
+                <Button
+                  size='small'
+                  startIcon={<i className='tabler-device-mobile-message' />}
+                  onClick={() => onFixContact(giftCard, 'celular')}
+                >
+                  {giftCard.phone ? 'Corregir celular' : 'Cargar celular'}
+                </Button>
+              </>
             )}
           </Box>
         </Box>
+
+        {/* Quién la mandó por WhatsApp la última vez: evita que dos personas
+            se la manden de nuevo al mismo cliente */}
+        {giftCard.whatsappSentAt && (
+          <Typography variant='caption' color='text.secondary' sx={{ display: 'block', mb: 2 }}>
+            Enviada por WhatsApp el {formatDate(giftCard.whatsappSentAt)}
+            {giftCard.whatsappSentBy ? ` por ${giftCard.whatsappSentBy.name}` : ''}.
+          </Typography>
+        )}
+
+        {giftCard.phoneUpdatedAt && (
+          <Alert severity='info' sx={{ mb: 4 }}>
+            Celular corregido por {giftCard.phoneUpdatedBy?.name || 'alguien'} el{' '}
+            {formatDate(giftCard.phoneUpdatedAt)}
+            {giftCard.previousPhone ? ` (antes: ${telefonoParaMostrar(giftCard.previousPhone)})` : ''}.
+            {giftCard.phoneUpdateNote ? ` “${giftCard.phoneUpdateNote}”` : ''}
+          </Alert>
+        )}
 
         {/* El rastro de un correo corregido: quién, cuándo y por qué */}
         {giftCard.emailUpdatedAt && (

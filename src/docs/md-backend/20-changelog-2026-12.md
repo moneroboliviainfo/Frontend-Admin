@@ -4,6 +4,15 @@ De lo más nuevo a lo más viejo. Todo lo de diciembre sale en el **mismo
 despliegue**: cada sección suma sobre la anterior (la del 1/12 es la base).
 Las secciones del 1/12 al 4/12 ya están en producción (desplegadas el 6/12).
 
+## 15 de diciembre — gift card por WhatsApp; tipos permanentes o de temporada (sin commitear)
+
+| # | Cambio | Impacto en el front | Detalle |
+|---|---|---|---|
+| 1 | ⚠️ **`phone` obligatorio** al vender una gift card, en tienda (`POST /gift-cards`) y en la web (`POST /web-page/gift-cards`): sin él o inválido → `400`. Se devuelve normalizado (`"59170012345"`) | Campo celular obligatorio en el POS (pedirlo dos veces) y en la compra web. **Sin esto, vender gift cards da 400** | [18](18-gift-cards.md) §2, §7, §13 |
+| 2 | Nuevo **`POST /gift-cards/:id/whatsapp`** (A, S, M, C; M/C su sucursal): devuelve `whatsappUrl` (`wa.me` al celular guardado con el mensaje escrito y el enlace de la tarjeta). Solo activa, sin vencer y sin usar (`409`); queda `whatsappSentAt` / `whatsappSentBy` | Botón "Enviar por WhatsApp" en la venta y el detalle (con `canSendWhatsapp`): abrir la pestaña **en el clic** y después ponerle la URL (si no, el navegador la bloquea), sin mostrarla ni guardarla. Reemplaza al botón "Compartir por WhatsApp" con `shareUrl` del POS (9/12), que ya no existía desde el 11/12 | [18](18-gift-cards.md) §13 |
+| 3 | Nuevo **`PATCH /gift-cards/:id/phone`** (A, S, con nota). La vista trae `phone`, `phoneUpdatedAt`, `phoneUpdatedBy`, `phoneUpdateNote`, `previousPhone`, `canSendWhatsapp`, `whatsappSentAt`, `whatsappSentBy`; "mis gift cards" trae `phone` | "Corregir celular" solo para admin/supervisor | [18](18-gift-cards.md) §13 |
+| 4 | **Tipos de gift card permanentes o de temporada**, como los descuentos: `saleStartDate` / `saleEndDate` (días `YYYY-MM-DD` en Bolivia, las dos o ninguna; `null` = permanente) en `POST`/`PATCH /gift-card-types`. Se vende solo dentro de las fechas (fuera → `409`), empieza y termina sola. La vista trae `saleStartDate`, `saleEndDate` y `saleStatus` (`inactive` / `scheduled` / `on_sale` / `ended`); nuevo filtro `?onSale=true`. La web (`config`) solo trae los que se venden hoy, con `saleEndDate`. Las ya vendidas no cambian | Admin: dos fechas opcionales ("Permanente" / "De temporada") y el estado. **POS: pedir los tipos con `?onSale=true&channel=in_store`** (con `active=true` aparecerían los programados y terminados). Web: "Disponible hasta el …" con `saleEndDate` | [18](18-gift-cards.md) §10.2 |
+
 ## 11 de diciembre — gift cards 100 % digitales: el personal no ve el código, QR con el enlace, imagen de la tarjeta, bono aleatorio
 
 | # | Cambio | Impacto en el front | Detalle |
@@ -20,6 +29,7 @@ Las secciones del 1/12 al 4/12 ya están en producción (desplegadas el 6/12).
 | 10 | Docs: dónde ve el cliente su código (correo, página de la tarjeta, "mis gift cards") y botón sugerido **"Usar en la tienda online"** en la página de la tarjeta → checkout con `?giftCard=<token>` (el paso de pago web acepta el token en `giftCard.code`) | Opcional: el cliente no tipea el código | [18](18-gift-cards.md) §9, [04](04-cart-checkout-payments.md) |
 | 11 | **La imagen por partes**: la entera (`imageUrl`) ahora mide 1600 × 1224, con una franja blanca entre portada e información; nuevos **`imageCoverUrl`** / **`imageInfoUrl`** (`.../image?part=cover|info`, 1600 × 600 cada una) en "mis gift cards" y la página de la tarjeta. El correo muestra las dos partes con un espacio del color del correo y adjunta la entera | En la página: mostrar las dos partes con un `gap` (toma el color de la página); descargar/compartir con `imageUrl` | [18](18-gift-cards.md) §9 |
 | 12 | **Saludo del correo**: con "Para" (`recipientName`) le habla a quien la recibe ("Hola María, Juan te regaló una Gift Card Monero…"); sin "Para", al comprador como antes. Además, pagar una gift card con QR o tarjeta ya no espera el correo: el cliente vuelve del banco al instante | POS: pedir "Para" (y "De parte de") cuando es un regalo. Nada más | [18](18-gift-cards.md) §9 |
+| 13 | **Imagen de la tarjeta (14/12, sin commitear)**: el **recuadro del mensaje lo dibuja el backend, siempre blanco**, conservando tenues los adornos que el fondo tenía en su recuadro (el árbol); las letras de los datos salen claras u oscuras según el brillo del fondo (sirven fondos claros como el crema); las **líneas del marco y el recuadro de la fecha también los dibuja el backend**, con la fecha centrada adentro; **tipografías** libres parecidas a las del diseño (Playfair Display, Pinyon Script, Tinos) y el monto sin punto de miles ("2000 Bs.") | Nada en el front. El admin sube la portada y un fondo **solo con color y adornos** (sin textos, líneas ni recuadros) | [18](18-gift-cards.md) §9 |
 
 ## 9 de diciembre — gift card personalizada, enviada desde tienda y con su página; tipos de gift card; gift card en la web; bono; Excel de gift cards
 
@@ -241,10 +251,23 @@ viejas (cajas y totales de antes no cambian).
 - [ ] Buscar por código, listado con filtros, detalle con consumos.
 - [ ] Anular (pide el **código** y el motivo; botón con `canVoid`).
 - [ ] Reintentar la factura de emisión si quedó sin factura.
+- [ ] **Celular obligatorio** al vender (dos veces, `+591` por defecto) —
+      sin él la venta da `400` (15/12).
+- [ ] Botón "Enviar por WhatsApp" con `canSendWhatsapp` (venta, detalle,
+      listado): abrir la pestaña en el clic y después la `whatsappUrl`
+      ([18](18-gift-cards.md) §13); mostrar `whatsappSentBy` / `whatsappSentAt`.
+- [ ] Admin: "Corregir celular" con nota (A/S).
+- [ ] **Escanear la gift card con el lector** en el buscador del POS (como
+      las prendas): si lo leído es un enlace `/w/gift-cards/v/<token>`,
+      `POST /gift-cards/lookup` en vez de buscar prendas, y usar lo leído en
+      el pago ([18](18-gift-cards.md) §3).
+- [ ] Tipos permanentes o de temporada: fechas en el formulario del tipo y
+      `saleStatus` en la lista del admin; el POS pide `?onSale=true`
+      ([18](18-gift-cards.md) §10.2, 15/12).
 
 **Gift cards (web)**
 - [ ] Compra con `GET /web-page/gift-cards/config` (ocultar con
-      `enabled: false`).
+      `enabled: false`); **celular obligatorio** (15/12).
 - [ ] Pago por QR y con tarjeta; página `/w/gift-cards/confirmed`.
 - [ ] "Mis gift cards" en la cuenta, con "Descartar" las sin pagar.
 

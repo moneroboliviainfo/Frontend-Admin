@@ -204,6 +204,8 @@ hacer ahora (ya filtradas por rol y sucursal).
 | `POST /gift-cards/:id/void` | M, C | anular y devolver en efectivo (cualquier tienda, escaneando su QR o con el código) |
 | `POST /gift-cards/:id/resend` | A, S, M, C | reenviar la tarjeta al mismo correo; M/C solo de su sucursal |
 | `PATCH /gift-cards/:id/email` | A, S | corregir el correo (con nota) y reenviarla |
+| `POST /gift-cards/:id/whatsapp` | A, S, M, C | enlace `wa.me` para mandarla por WhatsApp al celular guardado (solo activa, sin vencer y sin usar); M/C solo de su sucursal |
+| `PATCH /gift-cards/:id/phone` | A, S | corregir el celular (con nota) |
 | `POST /gift-cards/:id/facturar(-contingencia)` | A, S, M, C | reintentar la factura de emisión; M/C solo su sucursal |
 
 Usarla para pagar va en `PUT /orders/:id/payment` (M, C). Detalle en

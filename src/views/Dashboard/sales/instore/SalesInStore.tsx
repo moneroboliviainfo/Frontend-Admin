@@ -63,6 +63,8 @@ import type {
   BillingInfo
 } from '@/types/api/sales'
 import type { Variant, VariantSize } from '@/types/api/variants'
+import { useGiftCardLookup } from '@/hooks/useGiftCards'
+import type { GiftCard } from '@/types/api/giftCards'
 import ProductCatalog from './components/ProductCatalog'
 import ShoppingCart from './components/ShoppingCart'
 import PaymentDialog from './components/PaymentDialog'
@@ -111,6 +113,11 @@ const PointOfSale: React.FC = () => {
   const [closedCash, setClosedCash] = useState<DailyCash | null>(null)
 
   const [searchTerm, setSearchTerm] = useState('')
+
+  // La gift card que el cajero escaneó con el lector, lista para aplicarse al
+  // cobrar. Se guarda lo LEÍDO tal cual (el enlace), que es lo que acepta el
+  // pago: el `code` de la respuesta le llega enmascarado al personal
+  const [giftCardEscaneada, setGiftCardEscaneada] = useState<{ texto: string; card: GiftCard } | null>(null)
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [cartItems, setCartItems] = useState<CartItemLocal[]>([])
   const [cartToken, setCartToken] = useState<string>('')
@@ -211,6 +218,7 @@ const PointOfSale: React.FC = () => {
   const cancelOrderMutation = useCancelOrder()
   const updateOrderMutation = useUpdateOrder()
   const generateQRMutation = useGenerateQR()
+  const buscarGiftCard = useGiftCardLookup()
 
   const { data: paymentVerification } = useVerifyPayment(orderData?.id ? String(orderData.id) : '', isVerifyingPayment)
   const { data: editingOrderData, isLoading: isLoadingEditingOrder } = useGetOrder(editingOrderId, !!editingOrderId)
@@ -291,9 +299,54 @@ const PointOfSale: React.FC = () => {
     }
   }, [editingOrderData, isEditingOrder])
 
+  // Se valida acá lo mismo que valida el panel de cobro: avisar al escanear
+  // es mucho mejor que descubrir al cobrar que la tarjeta no servía
+  const escanearGiftCard = async (leido: string) => {
+    try {
+      setErrorMessage('')
+
+      const encontrada = await buscarGiftCard.mutateAsync(leido)
+
+      if (encontrada.status !== 'active' || encontrada.expired || Number(encontrada.available) <= 0) {
+        setGiftCardEscaneada(null)
+        setErrorMessage(
+          encontrada.expired
+            ? 'Esa gift card está vencida.'
+            : encontrada.status === 'voided'
+              ? 'Esa gift card está anulada.'
+              : encontrada.status === 'pending_payment'
+                ? 'Esa gift card todavía no se pagó.'
+                : Number(encontrada.available) <= 0
+                  ? 'Esa gift card no tiene saldo.'
+                  : 'Esa gift card no se puede usar.'
+        )
+
+        return
+      }
+
+      setGiftCardEscaneada({ texto: leido, card: encontrada })
+    } catch (error: any) {
+      setGiftCardEscaneada(null)
+      setErrorMessage(error?.response?.data?.message || 'No se encontró esa gift card')
+    }
+  }
+
   useEffect(() => {
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current)
+    }
+
+    // El lector tambien lee el QR de una gift card, que lleva su ENLACE. Eso
+    // no es una prenda: no hay que buscarlo en el catalogo sino preguntar por
+    // la tarjeta y dejarla lista para el cobro
+    if (searchTerm.includes('/gift-cards/v/')) {
+      const leido = searchTerm.trim()
+
+      skipDebounceRef.current = true
+      setSearchTerm('')
+      escanearGiftCard(leido)
+
+      return
     }
 
     // Detectar formato QR: <qr>123</qr> y buscar inmediatamente
@@ -564,6 +617,10 @@ const PointOfSale: React.FC = () => {
     setIsVerifyingPayment(false)
     setCobrandoDiferencia(false)
     setACobrar(null)
+
+    // Si no, la gift card del cliente anterior sigue puesta en la venta
+    // siguiente
+    setGiftCardEscaneada(null)
     setBilling({
       ci: '',
       name: '',
@@ -1467,6 +1524,18 @@ const PointOfSale: React.FC = () => {
         </Box>
       )}
 
+      {/* La gift card escaneada queda a la vista hasta que se cobre: si no, el
+          cajero no sabe si el lector la tomó */}
+      {giftCardEscaneada && (
+        <Box sx={{ px: 3, pt: 2 }}>
+          <Alert severity='success' icon={<i className='tabler-gift' />} onClose={() => setGiftCardEscaneada(null)}>
+            Gift card <strong>{giftCardEscaneada.card.maskedCode}</strong> · saldo{' '}
+            <strong>Bs {Number(giftCardEscaneada.card.available).toFixed(2)}</strong>. Se aplica al cobrar, en
+            &quot;Pagar con varios medios o gift card&quot;.
+          </Alert>
+        </Box>
+      )}
+
       {dailyCashData && (
         <Box
           sx={{
@@ -1585,6 +1654,7 @@ const PointOfSale: React.FC = () => {
         montoACobrar={cobrandoDiferencia ? Number(aCobrar ?? 0) : null}
 
         onCobroCombinado={isEditingOrder && !cobrandoDiferencia ? undefined : cobrarCombinado}
+        codigoGiftCardEscaneado={giftCardEscaneada?.texto ?? null}
         onCancelEdit={cancelarEdicion}
         keptPrices={keptPrices}
         editingOrderId={editingOrderId}

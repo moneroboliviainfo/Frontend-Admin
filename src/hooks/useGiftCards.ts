@@ -90,6 +90,27 @@ export const useResendGiftCard = () => {
   })
 }
 
+export const useUpdateGiftCardPhone = () => {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({ id, data }: { id: number; data: { phone: string; note: string } }) =>
+      giftCardService.updatePhone(id, data),
+    onSuccess: () => refrescar(queryClient)
+  })
+}
+
+export const useGiftCardWhatsapp = () => {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (id: number) => giftCardService.whatsappUrl(id),
+
+    // Queda registrado quien la mando y cuando: el detalle lo muestra
+    onSuccess: () => refrescar(queryClient)
+  })
+}
+
 export const useUpdateGiftCardEmail = () => {
   const queryClient = useQueryClient()
 

@@ -35,6 +35,16 @@ export interface GiftCardType {
   active: boolean
   sortOrder: number | null
 
+  // Permanente (las dos en null) o de temporada: se vende solo entre esos
+  // dos dias completos en Bolivia (YYYY-MM-DD). Empieza y termina SOLO, sin
+  // tocar `active` (doc 18 §10.2)
+  saleStartDate: string | null
+  saleEndDate: string | null
+
+  // Si se vende hoy. No mira el canal ni el tope: eso son availableInStore /
+  // availableOnline y soldOut
+  saleStatus: 'on_sale' | 'scheduled' | 'ended' | 'inactive'
+
   // Las dos imagenes de la tarjeta, de 1600 x 600 cada una: la portada y el
   // fondo del recuadro con los datos
   coverImageUrl: string | null
@@ -48,6 +58,10 @@ export interface GiftCardType {
 export interface GiftCardTypeListParams {
   active?: boolean
   channel?: 'in_store' | 'online'
+
+  // Los que se venden HOY. Es lo que tiene que pedir el POS: con `active`
+  // solo, apareceran tambien los programados y los que ya terminaron
+  onSale?: boolean
 }
 
 // En el PATCH todo es opcional y `null` borra un campo
@@ -65,6 +79,12 @@ export interface GiftCardTypeRequest {
   availableOnline?: boolean
   active?: boolean
   sortOrder?: number | null
+
+  // Las dos o ninguna, y la primera <= la ultima (si no, 400). Mandar las dos
+  // en null lo vuelve permanente
+  saleStartDate?: string | null
+  saleEndDate?: string | null
+
   coverImageUrl?: string | null
   backgroundImageUrl?: string | null
 }

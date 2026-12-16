@@ -73,6 +73,9 @@ interface PaymentDialogProps {
   // cobra la diferencia: ahí "cancelar" no es cancelar la venta
   onCancelEdit?: () => void
 
+  // La gift card que se escaneó en el catálogo, para no pedirla de nuevo
+  codigoGiftCardEscaneado?: string | null
+
   // Solo en edicion: que precio se conserva de la venta original, por producto.
   // Sale de `edit-reprice`
   keptPrices?: KeptPrice[]
@@ -100,6 +103,7 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
   montoACobrar = null,
   onCobroCombinado,
   onCancelEdit,
+  codigoGiftCardEscaneado,
   keptPrices = [],
   editingOrderId = null,
   billing,
@@ -675,6 +679,7 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
                 <MixedPaymentPanel
                   porCobrar={totalToPay}
                   isLoading={isLoading}
+                  codigoEscaneado={codigoGiftCardEscaneado}
                   onCobrar={(partes, giftCard) => onCobroCombinado?.(partes, giftCard)}
                 />
               </Box>

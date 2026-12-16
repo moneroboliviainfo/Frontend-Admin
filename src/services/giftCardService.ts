@@ -87,6 +87,20 @@ class GiftCardService {
     return response.data
   }
 
+  // El enlace de wa.me para mandarle la tarjeta al celular guardado, con el
+  // mensaje ya escrito. El personal no elige el numero ni ve el enlace: lo
+  // arma el back y el front solo lo abre (doc 18 §13)
+  async whatsappUrl(id: number): Promise<{ id: number; phone: string; whatsappSentAt: string; whatsappUrl: string }> {
+    const response = await apiClient.post<{
+      id: number
+      phone: string
+      whatsappSentAt: string
+      whatsappUrl: string
+    }>(`/api/gift-cards/${id}/whatsapp`)
+
+    return response.data
+  }
+
   // Corregir un correo mal tipeado y reenviarle la tarjeta al nuevo. Solo
   // ADMIN/SUPERVISOR y con nota: si el personal de caja pudiera cambiarlo,
   // podria mandarse la tarjeta a si mismo
@@ -95,6 +109,15 @@ class GiftCardService {
       `/api/gift-cards/${id}/email`,
       data
     )
+
+    return response.data
+  }
+
+  // Corregir el celular (o cargarlo en una vendida antes del 15/12/2026, que
+  // no tiene). Solo ADMIN/SUPERVISOR y con nota, por el mismo motivo que el
+  // correo: con el celular se manda la tarjeta por WhatsApp
+  async updatePhone(id: number, data: { phone: string; note: string }): Promise<GiftCard> {
+    const response = await apiClient.patch<GiftCard>(`/api/gift-cards/${id}/phone`, data)
 
     return response.data
   }

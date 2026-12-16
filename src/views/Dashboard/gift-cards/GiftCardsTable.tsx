@@ -44,8 +44,9 @@ import type { GiftCard, GiftCardStatus } from '@/types/api/giftCards'
 import GiftCardDetailsModal, { estadoDeLaGiftCard } from './GiftCardDetailsModal'
 import SellGiftCardDialog from './SellGiftCardDialog'
 import VoidGiftCardDialog from './VoidGiftCardDialog'
-import FixGiftCardEmailDialog from './FixGiftCardEmailDialog'
+import FixGiftCardContactDialog, { type CampoDeContacto } from './FixGiftCardContactDialog'
 import { GiftCardSettingsDialog, GiftCardTypesDialog } from './GiftCardAdminDialogs'
+import WhatsappGiftCardButton from './WhatsappGiftCardButton'
 import ExportGiftCardsDialog from './ExportGiftCardsDialog'
 
 const money = (valor: string | number | null | undefined) => `Bs ${Number(valor ?? 0).toFixed(2)}`
@@ -74,7 +75,7 @@ const GiftCardsTable = () => {
 
   const [codigo, setCodigo] = useState('')
   const [detalle, setDetalle] = useState<GiftCard | null>(null)
-  const [corrigiendoCorreo, setCorrigiendoCorreo] = useState<GiftCard | null>(null)
+  const [corrigiendo, setCorrigiendo] = useState<{ giftCard: GiftCard; campo: CampoDeContacto } | null>(null)
   const [aAnular, setAAnular] = useState<GiftCard | null>(null)
   const [vendiendo, setVendiendo] = useState(false)
   const [exportandoExcel, setExportando] = useState(false)
@@ -377,6 +378,10 @@ const GiftCardsTable = () => {
                             </IconButton>
                           </Tooltip>
 
+                          {/* El boton se dibuja solo si `canSendWhatsapp`: en
+                              el resto de las filas no ocupa lugar */}
+                          <WhatsappGiftCardButton giftCard={giftCard} variant='text' onMessage={showMessage} />
+
                           {/* Anular es de MANAGER y CASHIER (doc 18): el back
                               le responde 403 al admin y al supervisor */}
                           {giftCard.canVoid && !isAdminLike && (
@@ -418,7 +423,7 @@ const GiftCardsTable = () => {
       <GiftCardDetailsModal
         giftCard={detalle}
         onClose={() => setDetalle(null)}
-        onFixEmail={giftCard => setCorrigiendoCorreo(giftCard)}
+        onFixContact={(giftCard, campo) => setCorrigiendo({ giftCard, campo })}
         onVoid={giftCard => {
           setDetalle(null)
           setAAnular(giftCard)
@@ -449,9 +454,10 @@ const GiftCardsTable = () => {
         showMessage={showMessage}
       />
 
-      <FixGiftCardEmailDialog
-        giftCard={corrigiendoCorreo}
-        onClose={() => setCorrigiendoCorreo(null)}
+      <FixGiftCardContactDialog
+        giftCard={corrigiendo?.giftCard ?? null}
+        campo={corrigiendo?.campo ?? 'email'}
+        onClose={() => setCorrigiendo(null)}
         showMessage={showMessage}
       />
 

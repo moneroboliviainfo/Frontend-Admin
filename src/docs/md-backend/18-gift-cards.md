@@ -31,6 +31,8 @@ Resumen de endpoints:
 | `POST /gift-cards/:id/void` | M, C | anular y devolver la plata (§5) |
 | `POST /gift-cards/:id/resend` | A, S, M, C | reenviar la tarjeta al mismo correo (§12) |
 | `PATCH /gift-cards/:id/email` | A, S | corregir un correo mal tipeado y reenviarla (§12) |
+| `POST /gift-cards/:id/whatsapp` | A, S, M, C | enlace para mandarla por WhatsApp desde la tienda (§13) |
+| `PATCH /gift-cards/:id/phone` | A, S | corregir el celular (§13) |
 | `POST /gift-cards/:id/facturar(-contingencia)` | A, S, M, C | reintentar la factura de emisión (§6) |
 | `GET /web-page/gift-cards/config` | público | si se venden y los tipos (§7) |
 | `POST /web-page/gift-cards` | customer / guest | comprar en la web (§7) |
@@ -85,8 +87,10 @@ enmascarado): mostrá `code` tal cual. Ambos son `null` en una
 `pending_payment` o `cancelled` (nunca se pagó: el código no vale nada).
 
 ⚠️ **Cambio para el POS**: ya no se muestra ni se imprime el código al
-vender, y **no hay botón de WhatsApp en el POS** (no recibe el enlace). La
-tarjeta le llega al cliente por correo, que pasa a ser obligatorio (§2).
+vender. La tarjeta le llega al cliente por correo, que pasa a ser
+obligatorio (§2). **Única excepción (15/12)**: el botón "Enviar por
+WhatsApp" (§13) pide un enlace `wa.me` que lleva el de la tarjeta, siempre
+al celular registrado y con resguardos.
 
 ## 1. Configuración (`/settings`)
 
@@ -125,7 +129,8 @@ POST /gift-cards                                            (M, C)
   "recipientName?": "María",            // para quién es (máx. 60)
   "senderName?": "Juan",                // de parte de quién (máx. 60)
   "message?": "¡Feliz Navidad!",        // mensaje, con saltos de línea (máx. 150)
-  "email": "cliente@gmail.com"          // OBLIGATORIO: a dónde mandarle la tarjeta (§9)
+  "email": "cliente@gmail.com",         // OBLIGATORIO: a dónde mandarle la tarjeta (§9)
+  "phone": "70012345"                   // OBLIGATORIO (15/12): celular del cliente, para WhatsApp (§13)
 }
 ```
 
@@ -133,7 +138,7 @@ POST /gift-cards                                            (M, C)
   caja abierta: ábrela para vender una gift card`).
 - `billing.name` es **obligatorio** (`400`): la factura de emisión se emite
   sola y sin nombre no saldría.
-- `typeId`: un tipo activo y ofrecido en tienda (`GET /gift-card-types?active=true&channel=in_store`). El monto lo pone el tipo: en uno de monto fijo no se manda `amount` (si viene distinto → `400`); en uno libre es obligatorio y dentro de su rango (`400 El monto mínimo de la gift card "Gold VIP" es Bs 5000.00`). Tipo apagado o solo web → `409`; agotado → `409 La gift card "…" está agotada`; inexistente → `404`.
+- `typeId`: un tipo que se vende hoy en tienda (`GET /gift-card-types?onSale=true&channel=in_store`; fuera de su temporada → `409`, §10.2). El monto lo pone el tipo: en uno de monto fijo no se manda `amount` (si viene distinto → `400`); en uno libre es obligatorio y dentro de su rango (`400 El monto mínimo de la gift card "Gold VIP" es Bs 5000.00`). Tipo apagado o solo web → `409`; agotado → `409 La gift card "…" está agotada`; inexistente → `404`.
 - `card` = datáfono. La tarjeta online no se usa en tienda.
 - Personalización (`recipientName`, `senderName`, `message`): opcional; se
   muestra en el detalle, el correo y la página de la tarjeta (§9). Un texto
@@ -143,6 +148,9 @@ POST /gift-cards                                            (M, C)
   datáfono; con QR, al pagarse) se le manda la tarjeta (§9). **Pedirlo dos
   veces en el POS** (que coincidan): si se tipea mal, la tarjeta le llega a
   otra persona, y solo ADMIN/SUPERVISOR pueden corregirlo (§12).
+- `phone`: **obligatorio** desde el 15/12 (`400` sin él o inválido). Ver
+  formatos en §13; la respuesta lo devuelve normalizado (`"59170012345"`).
+  También conviene pedirlo dos veces: solo ADMIN/SUPERVISOR lo corrigen.
 
 ### 2.1 Efectivo o datáfono
 
@@ -215,6 +223,45 @@ Inexistente o con formato inválido → `404 Gift card no encontrada`. Úsalo
 antes de cobrar con ella (mostrar `available`) o de anularla. **Guardá lo
 escaneado (sin mostrarlo) y mandalo tal cual** en el pago (§4) o la
 anulación (§5).
+
+### Escanear con el lector (como las prendas)
+
+El cajero **no tipea el código**: escanea el QR de la tarjeta (en el
+celular del cliente o impresa) con el mismo lector de las prendas. Las
+etiquetas de prendas traen `<qr>123</qr>`; el QR de una gift card trae **su
+enlace** (`https://…/w/gift-cards/v/<token de 32 caracteres>`) — es un
+enlace y no una etiqueta `<giftcard>` para que el cliente, con la cámara de
+su celular, abra su tarjeta. El backend acepta ese enlace tal cual en
+`lookup`, en el pago y en la anulación.
+
+En el **buscador general del POS** (donde se escanean las prendas), antes
+de buscar prendas:
+
+```ts
+const GIFT_CARD_LINK = /\/w\/gift-cards\/v\/[A-Za-z0-9_-]{32}/;
+
+async function onScan(raw: string) {
+  if (GIFT_CARD_LINK.test(raw)) {
+    input.value = '';                 // no dejar el enlace a la vista: vale como el código
+    const card = await api.post('/gift-cards/lookup', { code: raw });
+    scannedGiftCard = raw;            // en memoria, para el pago (§4) o la anulación (§5)
+    mostrarGiftCard(card);            // saldo `available`, vencimiento, "Usar en esta venta"
+    return;
+  }
+  buscarPrendas(raw);                 // <qr>123</qr> o texto, como siempre
+}
+```
+
+- "Usar en esta venta" manda `scannedGiftCard` en `giftCard.code` de
+  `PUT /orders/:id/payment` (§4).
+- En el campo de gift card del cobro y en "Anular gift card", lo mismo: el
+  lector escribe el enlace + Enter y se manda tal cual; limpiar el campo
+  (o usar `type="password"`) para que no quede a la vista.
+- Si el cliente no tiene el QR a mano, sigue sirviendo dictar el código
+  (`GC-XXXX-XXXX`, con o sin guiones, en cualquier mayúscula).
+- El lector tiene que estar configurado con la misma distribución de
+  teclado que el equipo (como ya pasa con `<qr>…</qr>`): si `/` o `:` salen
+  cambiados, el enlace no se reconoce (`404`).
 
 ### Listado
 
@@ -478,9 +525,9 @@ GET /web-page/gift-cards/config               (público)
 → {
     "enabled": true,
     "validityMonths": 12,
-    "types": [                      // los que se ofrecen en la web, en orden
-      { "id": 1, "name": "Clásica", "description": null, "fixedAmount": "500.00", "minAmount": null, "maxAmount": null, "bonusAmount": "50.00", "bonusMin": null, "bonusMax": null, "soldOut": false, "coverImageUrl": "https://..." },
-      { "id": 5, "name": "Gold VIP", "description": "...", "fixedAmount": null, "minAmount": "5000.00", "maxAmount": null, "bonusAmount": null, "bonusMin": "250.00", "bonusMax": "300.00", "soldOut": false, "coverImageUrl": null }
+    "types": [                      // los que se venden HOY en la web, en orden
+      { "id": 1, "name": "Clásica", "description": null, "fixedAmount": "500.00", "minAmount": null, "maxAmount": null, "bonusAmount": "50.00", "bonusMin": null, "bonusMax": null, "soldOut": false, "saleEndDate": null, "coverImageUrl": "https://..." },
+      { "id": 5, "name": "Gold VIP", "description": "...", "fixedAmount": null, "minAmount": "5000.00", "maxAmount": null, "bonusAmount": null, "bonusMin": "250.00", "bonusMax": "300.00", "soldOut": false, "saleEndDate": "2026-12-31", "coverImageUrl": null }
     ]
   }
 ```
@@ -491,7 +538,9 @@ libre (`minAmount` y `maxAmount`, que puede ser `null` = sin máximo); con
 `soldOut: true` mostrarlo agotado. Bono (§10.1): `bonusAmount` fijo, o
 aleatorio entre `bonusMin` y `bonusMax`; mostrarlo al elegir ("Pagás 500,
 recibís 550" / "Bono sorpresa de +40 a +55"). `coverImageUrl`: la portada
-del tipo, para mostrarlo al elegir.
+del tipo, para mostrarlo al elegir. Solo vienen los que se venden hoy: los de
+temporada aparecen y desaparecen solos (§10.2); `saleEndDate` (null =
+permanente) sirve para mostrar "Disponible hasta el 31/12".
 
 ### Comprar
 
@@ -504,6 +553,7 @@ POST /web-page/gift-cards                     (token customer o guest)
   "payment_type": "qr" | "card_online",
   "billing": { "ci": "...", "name": "...", "codigoTipoDocumentoIdentidad": 1, ... },
   "email?": "cliente@gmail.com",
+  "phone": "70012345",                         // OBLIGATORIO (15/12): celular, para WhatsApp (§13)
   "recipientName?": "María", "senderName?": "Juan", "message?": "¡Feliz Navidad!"   // igual que en tienda (§2)
 }
 → GiftCard (vista del cliente, status "pending_payment", code null)
@@ -511,6 +561,8 @@ POST /web-page/gift-cards                     (token customer o guest)
 
 - `email`: a dónde se manda el código. **Obligatorio para un invitado**; con
   cuenta, por defecto el de la cuenta.
+- `phone`: **obligatorio** (`400`), mismos formatos que en tienda (§13). La
+  vista del cliente lo devuelve normalizado.
 - `billing.name` obligatorio; `branchId` tiene que ser una sucursal que vende
   por la web (`400` si no). La factura sale de esa sucursal.
 - No pasa por ninguna caja.
@@ -631,24 +683,49 @@ parte de 1600 × 600, no sobre la imagen entera:
 | Portada (arriba) | la imagen `coverImageUrl` del tipo, tal cual |
 | Información (abajo) | el fondo `backgroundImageUrl` del tipo y, encima, lo que pone el backend |
 
-Lo que pone el backend en la parte de información (posiciones fijas, sobre
-1600 × 600; el **fondo tiene que respetarlas**, pasárselas al diseñador):
+**El fondo que se sube es solo el color con sus adornos** (copos, árbol…):
+sin textos, sin líneas y sin recuadros. Todo lo demás lo dibuja el backend,
+en posiciones fijas sobre 1600 × 600 (pasárselas al diseñador para que los
+adornos no queden debajo de los datos):
 
 | Dato | Dónde (px) |
 |---|---|
-| Nombre del tipo ("Monero essential") | centrado en x 785, línea base y 95 |
+| Líneas del marco (14/12) | horizontal y 75 de x 0 a 541 (a la izquierda del nombre del tipo); a la derecha, una de acento vino (`#330012`) en y 75 de x 1041 a 1600 y otra en y 91 de x 1065 a 1600; dos verticales de arriba abajo en x 1063 y x 1076 (esta, de acento vino). Las que no son de acento van del color de las letras de su zona |
+| Recuadro de la fecha (14/12) | borde en x 556–1037, y 497–561, del color de las letras de la fecha |
+| Nombre del tipo ("Monero essential") | centrado en x 785, línea base y 95, hasta 440 de ancho (entre las líneas de arriba) |
 | Monto ("300 Bs.") | desde x 40, línea base y 372, hasta x 690 |
 | Bono ("+50") | arriba del número, sobre su final |
 | "De parte de:" / "Para:" | x 40 (etiqueta) y 215 (nombre), líneas base y 420 / 462 |
-| "Válido hasta:" y la fecha (o "No vence") | x 565 y 790, línea base y 552 |
+| "Válido hasta:" y la fecha (o "No vence") | centrados en el recuadro de la fecha, línea base y 539 |
 | QR (el enlace de la tarjeta) | cuadrado de 232 px en x 745, y 172 (fondo blanco) |
-| Mensaje (letra oscura) | recuadro claro desde x 1135, 425 de ancho, renglones con línea base y 200 / 278 / 356 / 434 / 512 |
+| Recuadro del mensaje | **lo dibuja el backend, siempre blanco** (14/12), haya mensaje o no: x 1104–1600, y 117–592, con 5 renglones punteados (y 199 / 276 / 353 / 432 / 509). Los adornos que el fondo tenga en su recuadro (el árbol, la estrella) se conservan, tenues en gris y **con la misma intensidad en todos los diseños** (relativa al contraste de cada uno: un árbol suave sobre crema sale igual que uno marcado sobre verde), encima del blanco: lo que difiere del color liso del recuadro (medido a la izquierda de los renglones, x 1108–1130). Solo si el diseño trae ahí un recuadro de color liso: si ese rincón no es liso o menos de la mitad del recuadro es de ese color (una foto, un degradado), no se copia nada y queda blanco limpio |
+| Mensaje (letra oscura `#2F3B33`) | desde x 1135, 425 de ancho, justo arriba de cada renglón |
 
-Letras claras (`#EDE4D8`) sobre el fondo; el mensaje en oscuro (`#2F3B33`),
-así que **el recuadro del mensaje tiene que ser claro** en el fondo. Sin
+**Color de las letras (14/12):** el backend mide el brillo del fondo detrás
+de cada texto por separado (nombre del tipo, monto + bono, "De parte de" /
+"Para", la fecha) y escribe claro (`#EDE4D8`) sobre un fondo oscuro u oscuro
+(`#2F3B33`) sobre uno claro; con un degradado, cada texto elige el suyo. Así sirven fondos oscuros (verde, vino, grafito)
+y claros (crema) sin configurar nada. Un fondo que ya traiga las líneas o
+los recuadros en esas mismas posiciones también sirve (quedan uno sobre
+otro). Sin
 portada o sin fondo subidos, esa parte sale lisa en verde (con el recuadro
-claro). Las letras son provisorias (Noto Serif / Noto Sans) hasta que pasen
-las del diseño. **El código nunca se dibuja**: solo el QR.
+blanco). **El código nunca se dibuja**: solo el QR.
+
+**Tipografías (14/12).** El diseño pide Adorage, Edwardian Script ITC y
+Mongolian Baiti, pero son comerciales o vienen con Windows/Office y no se
+pueden usar en el servidor sin comprar licencia. Van equivalentes libres
+(OFL):
+
+| Texto | Diseño | Se usa |
+|---|---|---|
+| Monto y bono ("2000 Bs.", "+50") | Adorage | Playfair Display (con números normales, no "antiguos") |
+| Nombre del tipo, entero ("Monero exclusive") | Edwardian Script | Pinyon Script |
+| "De parte de:", "Para:", "Válido hasta:" y sus valores | Mongolian Baiti | Tinos |
+| Mensaje | (sin indicar) | Noto Sans |
+
+El monto va **sin punto de miles**, como en el diseño ("2000 Bs.", "300,50
+Bs."). Si más adelante compran las originales, se cambian los archivos en
+`assets/fonts` y nada más.
 
 **Correo.** Apenas la gift card queda activa (tienda: al venderla en
 efectivo/datáfono o al pagarse el QR; web: al pagarse), el backend manda a
@@ -730,7 +807,7 @@ Los tipos (300 / 500 / 1.000 / 2.000, Gold VIP…) **los configura el admin**,
 no son fijos: toda venta (tienda o web) elige uno.
 
 ```
-GET   /gift-card-types?active=&channel=in_store|online   (A, S, M, C)
+GET   /gift-card-types?active=&channel=in_store|online&onSale=   (A, S, M, C)
 GET   /gift-card-types/:id                                (A, S, M, C)
 POST  /gift-card-types                                    (A, S)
 PATCH /gift-card-types/:id                                (A, S; solo lo que se manda)
@@ -752,6 +829,8 @@ Body de `POST` (en `PATCH` todo opcional; `null` borra un campo opcional):
   "availableInStore?": true,       // por defecto true
   "availableOnline?": true,        // por defecto true
   "active?": true,                 // apagado: no se ofrece ni se vende (las vendidas siguen)
+  "saleStartDate?": "2026-12-01",  // temporada de venta (§10.2): primer día, YYYY-MM-DD, Y
+  "saleEndDate?": "2026-12-31",    //   último día (incluido); null las dos = permanente
   "sortOrder?": 1,                 // orden en el POS y la web (menor primero)
   "coverImageUrl?": "https://.../api/multimedia/upload/portada.webp",  // portada (§9), 1600 × 600
   "backgroundImageUrl?": "https://.../api/multimedia/upload/fondo.webp" // fondo de la información (§9), 1600 × 600
@@ -778,13 +857,18 @@ Body de `POST` (en `PATCH` todo opcional; `null` borra un campo opcional):
   "bonusAmount": "50.00", "bonusMin": null, "bonusMax": null,      // los tres null = sin bono
   "stockLimit": 50, "sold": 12, "remaining": 38, "soldOut": false, // remaining null = sin tope
   "availableInStore": true, "availableOnline": true, "active": true,
+  "saleStartDate": "2026-12-01", "saleEndDate": "2026-12-31",      // null las dos = permanente
+  "saleStatus": "on_sale",         // inactive | scheduled | on_sale | ended (§10.2)
   "sortOrder": 1, "coverImageUrl": "https://...", "backgroundImageUrl": "https://...",
   "createdAt": "...", "updatedAt": "...", "updatedBy": { "id": 1, "name": "Admin" }
 }
 ```
 
-- **POS**: `GET /gift-card-types?active=true&channel=in_store` para elegir.
-  **Web**: los tipos vienen en `GET /web-page/gift-cards/config` (§7).
+- **POS**: `GET /gift-card-types?onSale=true&channel=in_store` para elegir
+  (cambia el 15/12: antes era `active=true`, que ahora también traería los
+  de temporada que no empezaron o ya terminaron).
+  **Web**: los tipos vienen en `GET /web-page/gift-cards/config` (§7), ya
+  filtrados.
 - Listado de gift cards: nuevo filtro `GET /gift-cards?typeId=2`.
 
 **Vista previa del diseño** (nuevo 11/12): ver cómo queda la tarjeta antes de
@@ -859,6 +943,48 @@ bono por porcentaje se eliminó):
   el bono va en una columna nueva al final, "Bono gift card", y en la fila
   "TOTAL BONO GIFT CARD (NO ES DINERO COBRADO)".
 
+### 10.2 Permanente o de temporada (nuevo 15/12)
+
+Como los descuentos: un tipo se vende **siempre** (permanente) o **solo entre
+dos fechas** (de temporada: "Navidad" del 1 al 31 de diciembre).
+
+- **Permanente**: `saleStartDate` y `saleEndDate` en `null` (lo que tienen
+  todos los tipos que ya existen).
+- **De temporada**: las dos fechas, **días completos en Bolivia**
+  (`YYYY-MM-DD`, sin hora): se vende desde las 00:00 del primer día hasta
+  las 23:59 del último. Empieza y termina **sola**, sin tocar `active`.
+- Las dos o ninguna, y la primera ≤ la última → si no, `400`. Con hora
+  (`2026-12-01T00:00:00Z`) o un día que no existe (`2026-02-30`) → `400`.
+- Pasar de temporada a permanente: `PATCH { "saleStartDate": null, "saleEndDate": null }`.
+  Alargar la temporada: `PATCH { "saleEndDate": "2027-01-06" }` (la otra se
+  mantiene).
+- **Solo afecta a la venta.** Las gift cards ya vendidas siguen valiendo y
+  vencen como siempre (`validityMonths`, §1), aunque la temporada termine.
+- `active: false` sigue apagándolo a mano, con o sin temporada.
+
+`saleStatus` dice si se vende hoy (no mira el canal ni el tope: eso son
+`availableInStore`/`availableOnline` y `soldOut`):
+
+| `saleStatus` | Qué es | Qué mostrar en el admin |
+|---|---|---|
+| `on_sale` | Activo y permanente, o dentro de sus fechas | "A la venta" (con fechas: "hasta el 31/12") |
+| `scheduled` | De temporada, todavía no empieza | "Programado: desde el 01/12" |
+| `ended` | De temporada, ya terminó | "Terminado el 31/12" |
+| `inactive` | Apagado a mano (`active: false`) | "Apagado" |
+
+Vender uno fuera de su temporada → `409`:
+`La gift card "Navidad" se vende desde el 01/12/2026` /
+`La gift card "Navidad" se vendió hasta el 31/12/2026`. Pasa si el POS tenía
+la lista abierta justo cuando terminó: mostrar el mensaje y recargar los tipos.
+
+Filtro `onSale` en `GET /gift-card-types`: `true` = solo los que se venden
+hoy (el POS), `false` = los que no (programados, terminados y apagados).
+Sin el filtro, todos (el admin).
+
+**Una gift card web creada dentro de la temporada y sin pagar todavía** se
+puede seguir pagando después de que termine (como pasa hoy si apagan el
+tipo): la venta empezó a tiempo.
+
 ## 11. Excel de gift cards
 
 ```
@@ -913,4 +1039,149 @@ gift card: `emailUpdatedAt`, `emailUpdatedBy { id, name }`,
 `emailUpdateNote` y `previousEmail` (mostrarlos en el detalle). Una
 `pending_payment` se corrige sin enviar nada (le llega al pagarse); anulada
 o descartada → `409`; el mismo correo → `400` (usar reenviar).
+
+## 13. WhatsApp (15/12)
+
+Mandar la tarjeta al WhatsApp del cliente **desde el WhatsApp de la
+tienda**, sin la API de WhatsApp: el backend arma un enlace `wa.me` con el
+número del cliente y el mensaje ya escrito; el front lo abre en una pestaña
+nueva (WhatsApp Web o la app) y el cajero solo aprieta enviar.
+
+```
+POST /gift-cards/:id/whatsapp                 (A, S, M, C — M/C solo de su sucursal; sin body)
+→ {
+    "id": 7,
+    "phone": "59170012345",
+    "whatsappSentAt": "2026-12-15T15:10:00.000Z",
+    "whatsappUrl": "https://wa.me/59170012345?text=%C2%A1Hola%20Mar%C3%ADa!..."
+  }
+```
+
+- Abrir `whatsappUrl` tal cual, **sin guardarlo ni mostrarlo**: lleva el
+  enlace de la tarjeta, que vale como el código (no meterlo en el estado
+  global, logs, toasts ni en el historial de la página).
+- ⚠️ **Bloqueador de ventanas**: un `window.open` que se llama **después**
+  del `await` de la petición lo bloquean los navegadores (ya no cuenta como
+  clic del usuario). Abrir la pestaña **en el clic** y después ponerle la
+  URL:
+
+  ```ts
+  async function enviarPorWhatsapp(id: number) {
+    const tab = window.open('', '_blank'); // en el clic: no se bloquea
+    try {
+      const { whatsappUrl } = await api.post(`/gift-cards/${id}/whatsapp`);
+      if (tab) tab.location.href = whatsappUrl;
+      else window.location.href = whatsappUrl; // si igual se bloqueó
+    } catch (error) {
+      tab?.close();
+      mostrarError(error); // los 409 de abajo
+    }
+  }
+  ```
+
+  En el celular o la tablet del POS, `whatsappUrl` abre la app de WhatsApp;
+  en una computadora, WhatsApp Web (o la app de escritorio si está
+  instalada). El WhatsApp abierto en ese equipo tiene que ser **el de la
+  tienda**.
+- Sirve para gift cards de tienda **y** de la web (M/C: las de su sucursal;
+  una web es de la sucursal que la factura).
+- El mensaje sale así (con "Para"; sin "Para" saluda al comprador):
+
+  ```
+  ¡Hola María! 🎁
+  Juan te regaló una Gift Card Monero de Bs 350.
+  Válida hasta el 14/12/2027.
+
+  Mírala y úsala aquí:
+  https://…/w/gift-cards/v/<token>
+  ```
+
+- **Resguardos** (es la única vez que el personal toca el enlace):
+  - va **siempre al celular guardado**: el cajero no elige el número;
+  - solo con la tarjeta **activa, sin vencer y sin ningún uso** (`409` si
+    no): una vez que el cliente la usó, ya la tiene;
+  - queda **quién y cuándo** lo generó por última vez: `whatsappSentAt` y
+    `whatsappSentBy { id, name }` en la vista (mostrarlos en el detalle).
+  - sin celular (gift cards de antes del 15/12) → `409 … no tiene celular`:
+    un ADMIN/SUPERVISOR lo carga con `PATCH …/phone`.
+- Mostrar el botón solo con `canSendWhatsapp: true` (viene en la vista del
+  personal: listado, detalle, búsqueda, venta). El endpoint vuelve a validar
+  todo.
+
+Errores:
+
+| Respuesta | Cuándo | Qué mostrar |
+|---|---|---|
+| `404 Gift card #7 no encontrada` | no existe, o es de otra sucursal (M/C) | — |
+| `409 … está pending_payment: solo se manda una activa` | todavía sin pagar (QR) | "Se puede mandar cuando se pague" |
+| `409 … está voided / cancelled …` | anulada o descartada | — |
+| `409 La gift card #7 ya venció` | vencida | — |
+| `409 La gift card #7 ya se usó: el cliente ya la tiene…` | tiene algún uso en una venta vigente | Ocultar el botón |
+| `409 … no tiene celular: un ADMIN/SUPERVISOR lo carga…` | de antes del 15/12 | A/S: abrir "Corregir celular" |
+| `409 … es de antes de los enlaces…` | muy vieja, sin página | — |
+
+Campos nuevos en la vista del **personal** (venta, búsqueda, listado,
+detalle):
+
+```jsonc
+{
+  "phone": "59170012345",            // null = de antes del 15/12
+  "phoneUpdatedAt": null,            // última corrección (A/S)
+  "phoneUpdatedBy": null,            // { id, name }
+  "phoneUpdateNote": null,
+  "previousPhone": null,
+  "canSendWhatsapp": true,           // mostrar el botón
+  "whatsappSentAt": "2026-12-15T15:10:00.000Z",  // última vez que se generó el enlace
+  "whatsappSentBy": { "id": 11, "name": "Ana" }
+}
+```
+
+"Mis gift cards" (cliente web) trae solo `phone`.
+
+**Celular** (`phone`, obligatorio al vender en tienda y en la web). Se
+acepta:
+
+| Se escribe | Se guarda |
+|---|---|
+| `70012345`, `700-12-345`, `7 001 2345` | `59170012345` |
+| `+591 70012345`, `59170012345` | `59170012345` |
+| `+54 9 11 1234-5678` (otro país, **con "+"**) | `5491112345678` |
+
+Un boliviano tiene que tener 8 dígitos y empezar con 6 o 7. Cualquier otra
+cosa → `400`. Mostrarlo formateado (`+591 7001 2345`).
+
+```
+PATCH /gift-cards/:id/phone                   (A, S)
+{ "phone": "71234567", "note": "El cajero tipeó mal el celular" }
+→ GiftCard
+```
+
+Corrige el celular (o lo carga en una de antes). **Solo ADMIN/SUPERVISOR**
+y con `note` obligatoria: si el personal pudiera cambiarlo, podría mandarse
+la tarjeta a su propio WhatsApp. Queda `phoneUpdatedAt`,
+`phoneUpdatedBy { id, name }`, `phoneUpdateNote` y `previousPhone`. Activa o
+esperando el pago; anulada o descartada → `409`; el mismo celular → `400`.
+No manda nada: para enviarla, usar el botón de WhatsApp.
+
+### Qué hacer en cada pantalla
+
+- **POS, vender** (`POST /gift-cards`): campo **Celular obligatorio**,
+  pedido dos veces (que coincidan), con prefijo `+591` fijo a la vista y
+  8 dígitos; opción "otro país" que deje escribir el `+` y el código.
+  Después de vender en efectivo/datáfono, si `canSendWhatsapp`, ofrecer
+  "Enviar por WhatsApp" además del correo.
+- **POS, venta por QR**: el botón aparece cuando la gift card queda `active`
+  (al hacer polling de `GET /gift-cards/:id` ya trae `canSendWhatsapp`).
+- **Detalle / listado** (POS y admin): botón "Enviar por WhatsApp" con
+  `canSendWhatsapp`; mostrar `phone` formateado y "Enviada por WhatsApp por
+  {whatsappSentBy.name} el {whatsappSentAt}".
+- **Admin (A/S)**: "Corregir celular" (celular + nota obligatoria) y el
+  historial (`previousPhone`, `phoneUpdatedBy`, `phoneUpdatedAt`,
+  `phoneUpdateNote`), igual que el correo (§12).
+- **Web, comprar** (`POST /web-page/gift-cards`): campo **Celular
+  obligatorio**, mismos formatos.
+- **Página de la tarjeta / "mis gift cards"** (el cliente): el cliente puede
+  seguir compartiéndola él mismo con un botón "Compartir por WhatsApp" que
+  arme el front con `https://wa.me/?text=` + su `shareUrl` (sin número: él
+  elige el contacto). Es suya, así que ahí no hay resguardos.
 

@@ -93,6 +93,10 @@ const GiftCardTypeDialog = ({ tipo, open, onClose, showMessage }: Props) => {
   const [bonoMin, setBonoMin] = useState('')
   const [bonoMax, setBonoMax] = useState('')
 
+  const [temporada, setTemporada] = useState<'permanente' | 'temporada'>('permanente')
+  const [desde, setDesde] = useState('')
+  const [hasta, setHasta] = useState('')
+
   const [tope, setTope] = useState('')
   const [enTienda, setEnTienda] = useState(true)
   const [enLaWeb, setEnLaWeb] = useState(true)
@@ -120,6 +124,10 @@ const GiftCardTypeDialog = ({ tipo, open, onClose, showMessage }: Props) => {
     setBonoFijo(tipo?.bonusAmount ? String(Number(tipo.bonusAmount)) : '')
     setBonoMin(tipo?.bonusMin ? String(Number(tipo.bonusMin)) : '')
     setBonoMax(tipo?.bonusMax ? String(Number(tipo.bonusMax)) : '')
+
+    setTemporada(tipo?.saleStartDate ? 'temporada' : 'permanente')
+    setDesde(tipo?.saleStartDate || '')
+    setHasta(tipo?.saleEndDate || '')
 
     setTope(tipo?.stockLimit === null || tipo?.stockLimit === undefined ? '' : String(tipo.stockLimit))
     setEnTienda(tipo?.availableInStore ?? true)
@@ -192,7 +200,10 @@ const GiftCardTypeDialog = ({ tipo, open, onClose, showMessage }: Props) => {
           bMax <= bMin
         : false
 
-  const puedeGuardar = !nombreMal && !montoMal && !bonoMal && (enTienda || enLaWeb)
+  // El backend exige las dos fechas o ninguna, y la primera <= la ultima
+  const fechasMal = temporada === 'temporada' && (!desde || !hasta || desde > hasta)
+
+  const puedeGuardar = !nombreMal && !montoMal && !bonoMal && !fechasMal && (enTienda || enLaWeb)
 
   const cuerpo = (): GiftCardTypeRequest => ({
     name: nombre.trim(),
@@ -206,6 +217,10 @@ const GiftCardTypeDialog = ({ tipo, open, onClose, showMessage }: Props) => {
     bonusAmount: tipoDeBono === 'fijo' ? bFijo : null,
     bonusMin: tipoDeBono === 'sorpresa' ? bMin : null,
     bonusMax: tipoDeBono === 'sorpresa' ? bMax : null,
+
+    // Las dos en null lo vuelven permanente
+    saleStartDate: temporada === 'temporada' ? desde : null,
+    saleEndDate: temporada === 'temporada' ? hasta : null,
 
     stockLimit: tope.trim() ? parseInt(tope, 10) : null,
     availableInStore: enTienda,
@@ -421,6 +436,49 @@ const GiftCardTypeDialog = ({ tipo, open, onClose, showMessage }: Props) => {
             </Typography>
           </Box>
 
+          {/* Permanente o de temporada, como los descuentos: la temporada
+              empieza y termina sola, sin que nadie toque el interruptor */}
+          <CustomTextField
+            select
+            fullWidth
+            label='Cuándo se vende'
+            value={temporada}
+            onChange={e => setTemporada(e.target.value as 'permanente' | 'temporada')}
+          >
+            <MenuItem value='permanente'>Siempre</MenuItem>
+            <MenuItem value='temporada'>Solo entre dos fechas (Navidad, Día de la Madre…)</MenuItem>
+          </CustomTextField>
+
+          {temporada === 'temporada' && (
+            <Box>
+              <Box className='flex flex-wrap gap-4'>
+                <CustomTextField
+                  type='date'
+                  label='Desde *'
+                  value={desde}
+                  error={!!desde && !!hasta && desde > hasta}
+                  onChange={e => setDesde(e.target.value)}
+                  InputLabelProps={{ shrink: true }}
+                  className='max-sm:is-full sm:is-[180px]'
+                />
+                <CustomTextField
+                  type='date'
+                  label='Hasta *'
+                  value={hasta}
+                  error={!!desde && !!hasta && desde > hasta}
+                  onChange={e => setHasta(e.target.value)}
+                  InputLabelProps={{ shrink: true }}
+                  className='max-sm:is-full sm:is-[180px]'
+                />
+              </Box>
+              <Typography variant='caption' color={fechasMal ? 'error' : 'text.secondary'}>
+                {fechasMal
+                  ? 'Van las dos fechas, y la primera no puede ser posterior a la última.'
+                  : 'Días completos: se vende desde las 00:00 del primero hasta las 23:59 del último. Las ya vendidas no se tocan cuando termina.'}
+              </Typography>
+            </Box>
+          )}
+
           <Box className='flex flex-wrap gap-4'>
             <Box>
               <CustomTextField
@@ -458,8 +516,11 @@ const GiftCardTypeDialog = ({ tipo, open, onClose, showMessage }: Props) => {
           </Divider>
 
           <Alert severity='info'>
-            Las dos imágenes van de <strong>1600 × 600</strong>. La <strong>portada</strong> es la parte de arriba; el{' '}
-            <strong>fondo</strong> va detrás de los datos (monto, código, mensaje), así que conviene que sea sobrio.
+            Las dos imágenes van de <strong>1600 × 600</strong>. La <strong>portada</strong> es la parte de arriba;
+            el <strong>fondo</strong> va detrás de los datos (monto, código, mensaje).
+            <br />
+            El fondo tiene que ser <strong>solo color y adornos</strong>: los textos, el recuadro del mensaje, las
+            líneas del marco y el de la fecha los dibuja el sistema encima. Si vienen en la imagen, se ven dos veces.
           </Alert>
 
           {errorImagen && <Alert severity='error'>{errorImagen}</Alert>}

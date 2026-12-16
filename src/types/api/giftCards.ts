@@ -92,6 +92,21 @@ export interface GiftCard {
   emailUpdatedBy?: { id: number; name: string } | null
   emailUpdateNote?: string | null
 
+  // El celular y su rastro, igual que el correo. `null` en las vendidas
+  // antes del 15/12/2026: esas no se pueden mandar por WhatsApp hasta que un
+  // ADMIN/SUPERVISOR les cargue uno
+  phone?: string | null
+  previousPhone?: string | null
+  phoneUpdatedAt?: string | null
+  phoneUpdatedBy?: { id: number; name: string } | null
+  phoneUpdateNote?: string | null
+
+  // Si se puede mandar por WhatsApp: lo calcula el back (activa, sin vencer,
+  // sin usar y con celular). Y quien la mando la ultima vez
+  canSendWhatsapp?: boolean
+  whatsappSentAt?: string | null
+  whatsappSentBy?: { id: number; name: string } | null
+
   // El bono de regalo: `value` = amount + bonusAmount, y el saldo sale de ahi.
   // Mientras espera el pago de un bono sorpresa, `bonusAmount` es "0.00" y el
   // rango viene en bonusMin/bonusMax
@@ -133,6 +148,11 @@ export interface CreateGiftCardRequest {
   // imprimir ni dictar. Si se tipea mal le llega a otra persona y solo
   // ADMIN/SUPERVISOR pueden corregirlo
   email: string
+
+  // OBLIGATORIO desde el 15/12/2026 (400 sin el): el celular al que se le
+  // manda la tarjeta por WhatsApp (doc 18 §13). Un boliviano son 8 digitos
+  // que empiezan con 6 o 7; otro pais va con "+"
+  phone: string
 
   // El regalo: para quien es, de parte de quien y el mensaje que se dibuja en
   // la tarjeta (60 / 60 / 150 caracteres)

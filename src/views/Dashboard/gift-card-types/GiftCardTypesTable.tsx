@@ -51,6 +51,24 @@ const queBono = (tipo: GiftCardType) => {
   return '—'
 }
 
+const soloElDia = (fecha: string | null) => (fecha ? new Date(`${fecha}T00:00:00`).toLocaleDateString('es-BO') : '')
+
+// Si se vende hoy, y por qué no. Lo calcula el back: el front no compara
+// fechas, solo traduce
+const cuandoSeVende = (
+  tipo: GiftCardType
+): { label: string; color: 'success' | 'info' | 'secondary' | 'warning' } => {
+  if (tipo.saleStatus === 'inactive') return { label: 'Apagado', color: 'secondary' }
+
+  if (tipo.saleStatus === 'scheduled') return { label: `Desde el ${soloElDia(tipo.saleStartDate)}`, color: 'info' }
+
+  if (tipo.saleStatus === 'ended') return { label: `Terminó el ${soloElDia(tipo.saleEndDate)}`, color: 'secondary' }
+
+  if (tipo.saleEndDate) return { label: `Hasta el ${soloElDia(tipo.saleEndDate)}`, color: 'warning' }
+
+  return { label: 'A la venta', color: 'success' }
+}
+
 const GiftCardTypesTable = () => {
   const { isAdminLike } = useUserRole()
 
@@ -127,6 +145,7 @@ const GiftCardTypesTable = () => {
                   <th>Bono</th>
                   <th>Vendidas</th>
                   <th>Dónde</th>
+                  <th>Cuándo</th>
                   <th>Activo</th>
                   {isAdminLike && <th></th>}
                 </tr>
@@ -183,6 +202,17 @@ const GiftCardTypesTable = () => {
                         {tipo.availableInStore && <Chip label='Tienda' size='small' variant='tonal' />}
                         {tipo.availableOnline && <Chip label='Web' size='small' variant='tonal' color='info' />}
                       </Box>
+                    </td>
+
+                    {/* Una temporada empieza y termina sola: sin esta columna,
+                        un tipo "activo" podría no estar vendiéndose y nadie
+                        entendería por qué */}
+                    <td>
+                      {(() => {
+                        const cuando = cuandoSeVende(tipo)
+
+                        return <Chip label={cuando.label} size='small' variant='tonal' color={cuando.color} />
+                      })()}
                     </td>
 
                     <td>
