@@ -293,6 +293,24 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
     ].filter(parte => parte.monto > 0)
   }, [orderData])
 
+  // El cobro ya quedo registrado en la venta (un medio o combinado). Desde ahi
+  // la pantalla muestra lo REGISTRADO, no `selectedPayment`: tras un cobro
+  // combinado sin QR el POS pone 'cash' solo para habilitar "Confirmar", y
+  // con eso una venta pagada entera con gift card mostraba "Efectivo" y pedia
+  // el monto recibido
+  const cobroRegistrado = repartoDelCobro.length > 0
+  const efectivoACobrar = Number(orderData?.cashPaid ?? 0)
+  const tarjetaACobrar = Number(orderData?.cardPaid ?? 0)
+
+  const iconoDeParte: Record<string, string> = { Efectivo: '💵', Tarjeta: '💳', QR: '📱', 'Gift card': '🎁' }
+
+  // Recuadro de efectivo: sin cobro registrado, el de siempre; con cobro, solo
+  // si una parte va en efectivo
+  const mostrarEfectivo = selectedPayment === 'cash' && (!cobroRegistrado || efectivoACobrar > 0)
+
+  const mostrarTarjeta =
+    selectedPayment !== 'qr' && (cobroRegistrado ? tarjetaACobrar > 0 : selectedPayment === 'card')
+
   // Cobro combinado con una parte por QR: el QR es solo por esa parte
   const qrPaid = Number(orderData?.qrPaid ?? 0)
   const esCobroCombinado = repartoDelCobro.length > 1 && qrPaid > 0
@@ -330,8 +348,10 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
 
     if (isNaN(received) || received <= 0) return null
 
-    return received - totalToPay
-  }, [cashReceived, totalToPay])
+    // Con el cobro repartido, el cambio es contra la parte en efectivo, no
+    // contra el total: 100 efectivo + 80 tarjeta y entregan 100 → cambio 0
+    return received - (cobroRegistrado ? efectivoACobrar : totalToPay)
+  }, [cashReceived, totalToPay, cobroRegistrado, efectivoACobrar])
 
   const montoDelQr = esCobroCombinado ? qrPaid : totalToPay
 
@@ -762,6 +782,18 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
                   </Box>
                 ))}
               </Box>
+            ) : cobroRegistrado ? (
+
+              // Un solo medio registrado: ese, con su monto (p. ej. todo con gift card)
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                <Box sx={{ fontSize: '2rem' }}>{iconoDeParte[repartoDelCobro[0].nombre]}</Box>
+                <Typography variant='h6' fontWeight='bold'>
+                  {repartoDelCobro[0].nombre}
+                </Typography>
+                <Typography variant='h6' fontWeight='bold' sx={{ ml: 'auto' }}>
+                  Bs {repartoDelCobro[0].monto.toFixed(2)}
+                </Typography>
+              </Box>
             ) : (
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
                 <Box sx={{ fontSize: '2rem' }}>{paymentMethods.find(m => m.id === selectedPayment)?.icon}</Box>
@@ -847,13 +879,18 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
           </Paper>
         )}
 
-        {selectedPayment === 'cash' && (
+        {mostrarEfectivo && (
           <Paper sx={{ p: 4, mt: 3, bgcolor: 'success.lighter' }}>
             <Box sx={{ textAlign: 'center', mb: 3 }}>
               <Typography sx={{ fontSize: '3rem', mb: 1 }}>💵</Typography>
               <Typography variant='h6' fontWeight='bold'>
                 Pago en Efectivo
               </Typography>
+              {cobroRegistrado && repartoDelCobro.length > 1 && (
+                <Typography variant='body2' color='text.secondary'>
+                  A cobrar en efectivo: Bs {efectivoACobrar.toFixed(2)}
+                </Typography>
+              )}
             </Box>
 
             <TextField
@@ -893,12 +930,17 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
           </Paper>
         )}
 
-        {selectedPayment === 'card' && (
+        {mostrarTarjeta && (
           <Paper sx={{ p: 4, mt: 3, textAlign: 'center', bgcolor: 'info.lighter' }}>
             <Typography sx={{ fontSize: '4rem', mb: 2 }}>💳</Typography>
             <Typography variant='h6' fontWeight='bold'>
               Pago con Tarjeta
             </Typography>
+            {cobroRegistrado && repartoDelCobro.length > 1 && (
+              <Typography variant='body2' color='text.secondary'>
+                A cobrar con tarjeta: Bs {tarjetaACobrar.toFixed(2)}
+              </Typography>
+            )}
           </Paper>
         )}
       </DialogContent>
