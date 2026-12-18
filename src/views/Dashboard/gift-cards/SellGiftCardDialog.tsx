@@ -73,10 +73,7 @@ const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
   // Los que se venden HOY en la tienda. Va `onSale` y no `active`: con
   // `active` aparecerían también los programados para más adelante y los que
   // ya terminaron su temporada, y venderlos da 409
-  const { data: tipos, isLoading: cargandoTipos } = useGiftCardTypes(
-    { onSale: true, channel: 'in_store' },
-    open
-  )
+  const { data: tipos, isLoading: cargandoTipos } = useGiftCardTypes({ onSale: true, channel: 'in_store' }, open)
 
   const vender = useSellGiftCard()
   const generarQr = useGiftCardQr()
@@ -127,6 +124,30 @@ const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
     if (alDia?.status === 'active' && alDia.factura) setYaEstaTodo(true)
   }, [alDia])
 
+  // Plazo para pagarla (doc 18 §2.4): pasado `paymentExpiresAt` ya no se puede
+  // pagar ni generar otro QR. Se cuenta acá también, para no depender de que
+  // el back la haya marcado `paymentExpired` en la última consulta
+  const [ahora, setAhora] = useState(() => Date.now())
+  const esperandoPago = actual?.status === 'pending_payment'
+
+  useEffect(() => {
+    if (!esperandoPago) return
+
+    const intervalo = setInterval(() => setAhora(Date.now()), 1000)
+
+    return () => clearInterval(intervalo)
+  }, [esperandoPago])
+
+  const vencePagoEn = actual?.paymentExpiresAt ? new Date(actual.paymentExpiresAt).getTime() - ahora : null
+  const pagoVencido = !!actual?.paymentExpired || (vencePagoEn !== null && vencePagoEn <= 0)
+  const qrVencido = !!actual?.qrExpiresAt && new Date(actual.qrExpiresAt).getTime() <= ahora
+
+  const cuentaRegresiva = (ms: number) => {
+    const segundos = Math.max(0, Math.floor(ms / 1000))
+
+    return `${Math.floor(segundos / 60)}:${String(segundos % 60).padStart(2, '0')}`
+  }
+
   // Se limpia al abrir Y al cerrar (ver el historial: limpiar solo al abrir
   // dejaba la gift card vendida en el estado y "Listo" no parecía hacer nada)
   useEffect(() => {
@@ -160,8 +181,7 @@ const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
   const maximo = tipo?.maxAmount ? Number(tipo.maxAmount) : null
 
   const montoError =
-    montoLibre &&
-    (!monto.trim() || isNaN(montoNum) || montoNum < minimo || (maximo !== null && montoNum > maximo))
+    montoLibre && (!monto.trim() || isNaN(montoNum) || montoNum < minimo || (maximo !== null && montoNum > maximo))
 
   // Lo que el cliente paga y lo que la tarjeta va a valer
   const aCobrar = tipo?.fixedAmount ? Number(tipo.fixedAmount) : isNaN(montoNum) ? 0 : montoNum
@@ -262,7 +282,8 @@ const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
       setVendida(creada)
 
       if (medio === 'qr') {
-        const respuesta = await generarQr.mutateAsync({ id: creada.id, gloss: `GIFT CARD ${creada.id} MONERO` })
+        // Sin glosa: el back pone siempre "GIFT CARD MONERO" (17/12)
+        const respuesta = await generarQr.mutateAsync({ id: creada.id })
 
         setQr((respuesta as any)?.qr || null)
       }
@@ -290,7 +311,7 @@ const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
     if (!actual) return
 
     try {
-      const respuesta = await generarQr.mutateAsync({ id: actual.id, gloss: `GIFT CARD ${actual.id} MONERO` })
+      const respuesta = await generarQr.mutateAsync({ id: actual.id })
 
       setQr((respuesta as any)?.qr || null)
     } catch (e: any) {
@@ -312,8 +333,8 @@ const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
           </Alert>
 
           <Typography variant='body2' color='text.secondary'>
-            Decile al cliente que la busque en su correo (y en spam, por las dudas). Si no le llegó, desde el detalle
-            de la gift card se puede <strong>reenviar</strong>.
+            Decile al cliente que la busque en su correo (y en spam, por las dudas). Si no le llegó, desde el detalle de
+            la gift card se puede <strong>reenviar</strong>.
           </Typography>
 
           <Box className='flex flex-wrap items-center justify-between gap-2' sx={{ mt: 2 }}>
@@ -372,7 +393,12 @@ const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
       <Dialog open={open} onClose={undefined} maxWidth='xs' fullWidth>
         <DialogTitle>Esperando el pago</DialogTitle>
         <DialogContent sx={{ textAlign: 'center' }}>
-          {qr ? (
+          {pagoVencido ? (
+            <Alert severity='error' sx={{ textAlign: 'left' }}>
+              El tiempo para pagar terminó y la gift card quedó sin efecto. Si el cliente todavía la quiere, hay que
+              venderla de nuevo.
+            </Alert>
+          ) : qr ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={`data:image/png;base64,${qr}`} alt='QR de la gift card' style={{ maxWidth: 260 }} />
           ) : (
@@ -383,28 +409,49 @@ const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
             {money(actual.amount)}
           </Typography>
 
-          <Alert severity='info' sx={{ mt: 3, textAlign: 'left' }}>
-            Cuando el banco confirme el pago, la gift card se le envía sola a <strong>{actual.email || email}</strong>.
-            No cierre esta ventana hasta entonces.
-          </Alert>
+          {!pagoVencido && (
+            <>
+              {vencePagoEn !== null && (
+                <Typography variant='body2' color='text.secondary' sx={{ mt: 1 }}>
+                  Tiempo para pagar: <strong>{cuentaRegresiva(vencePagoEn)}</strong>
+                </Typography>
+              )}
 
-          {actual.paymentExpired && (
-            <Alert severity='warning' sx={{ mt: 2, textAlign: 'left' }}>
-              El QR venció sin pagarse. Genere otro o descarte la gift card.
-            </Alert>
+              <Alert severity='info' sx={{ mt: 3, textAlign: 'left' }}>
+                Cuando el banco confirme el pago, la gift card se le envía sola a{' '}
+                <strong>{actual.email || email}</strong>. No cierre esta ventana hasta entonces.
+              </Alert>
+
+              {qrVencido && (
+                <Alert severity='warning' sx={{ mt: 2, textAlign: 'left' }}>
+                  El QR venció sin pagarse. Genere otro o descarte la gift card.
+                </Alert>
+              )}
+            </>
           )}
         </DialogContent>
         <DialogActions sx={{ p: 2, gap: 1, flexWrap: 'wrap' }}>
-          <Button onClick={otroQr} disabled={generarQr.isPending} fullWidth variant='outlined'>
-            {generarQr.isPending ? 'Generando...' : 'Generar otro QR'}
-          </Button>
+          {pagoVencido ? (
 
-          {/* Si el cliente se va sin pagar hay que descartarla: su QR vivo
-              traba el cierre de la caja */}
-          {actual.canCancel && (
-            <Button onClick={descartarla} color='error' disabled={descartar.isPending} fullWidth>
-              {descartar.isPending ? 'Descartando...' : 'El cliente no pagó: descartar'}
+            // Ya no se puede pagar ni descartar (canCancel: false): solo salir.
+            // Deja de aparecer en el listado sola
+            <Button onClick={onClose} variant='contained' fullWidth>
+              Cerrar
             </Button>
+          ) : (
+            <>
+              <Button onClick={otroQr} disabled={generarQr.isPending} fullWidth variant='outlined'>
+                {generarQr.isPending ? 'Generando...' : 'Generar otro QR'}
+              </Button>
+
+              {/* Si el cliente se va sin pagar conviene descartarla: su QR vivo
+                  traba el cierre de la caja (si no, vence sola al pasar el plazo) */}
+              {actual.canCancel && (
+                <Button onClick={descartarla} color='error' disabled={descartar.isPending} fullWidth>
+                  {descartar.isPending ? 'Descartando...' : 'El cliente no pagó: descartar'}
+                </Button>
+              )}
+            </>
           )}
         </DialogActions>
       </Dialog>
@@ -460,12 +507,8 @@ const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
 
           {tipo && (
             <Box className='flex flex-wrap items-center gap-2'>
-              {bonoDelTipo(tipo) && (
-                <Chip label={bonoDelTipo(tipo)} size='small' color='success' variant='tonal' />
-              )}
-              {tipo.remaining !== null && (
-                <Chip label={`Quedan ${tipo.remaining}`} size='small' variant='tonal' />
-              )}
+              {bonoDelTipo(tipo) && <Chip label={bonoDelTipo(tipo)} size='small' color='success' variant='tonal' />}
+              {tipo.remaining !== null && <Chip label={`Quedan ${tipo.remaining}`} size='small' variant='tonal' />}
               {tipo.description && (
                 <Typography variant='caption' color='text.secondary'>
                   {tipo.description}
@@ -480,9 +523,7 @@ const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
               label='Monto'
               value={monto}
               error={!!monto && montoError}
-              helperText={
-                maximo !== null ? `Entre ${money(minimo)} y ${money(maximo)}` : `Mínimo ${money(minimo)}`
-              }
+              helperText={maximo !== null ? `Entre ${money(minimo)} y ${money(maximo)}` : `Mínimo ${money(minimo)}`}
               onChange={e => setMonto(e.target.value.replace(/[^0-9.,]/g, ''))}
               InputProps={{ startAdornment: <InputAdornment position='start'>Bs</InputAdornment> }}
             />
@@ -507,8 +548,8 @@ const SellGiftCardDialog = ({ open, onClose, showMessage }: Props) => {
           </Typography>
 
           <Alert severity='info'>
-            La gift card se entrega <strong>por correo y por WhatsApp</strong>: no hay código para imprimir ni
-            dictar. Revisá los dos datos con el cliente antes de cobrar.
+            La gift card se entrega <strong>por correo y por WhatsApp</strong>: no hay código para imprimir ni dictar.
+            Revisá los dos datos con el cliente antes de cobrar.
           </Alert>
 
           <CustomTextField

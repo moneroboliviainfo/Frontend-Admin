@@ -40,7 +40,7 @@ import { useAppSettings } from '@/hooks/useAppSettings'
 import { useCancelGiftCard, useGiftCardLookup, useGiftCards } from '@/hooks/useGiftCards'
 import { useGiftCardTypes } from '@/hooks/useGiftCardTypes'
 import { useUserRole } from '@/hooks/useUserRole'
-import type { GiftCard, GiftCardStatus } from '@/types/api/giftCards'
+import type { GiftCard, GiftCardStatusFilter } from '@/types/api/giftCards'
 import GiftCardDetailsModal, { estadoDeLaGiftCard } from './GiftCardDetailsModal'
 import SellGiftCardDialog from './SellGiftCardDialog'
 import VoidGiftCardDialog from './VoidGiftCardDialog'
@@ -53,12 +53,15 @@ const money = (valor: string | number | null | undefined) => `Bs ${Number(valor 
 
 const formatDate = (valor: string | null | undefined) => (valor ? new Date(valor).toLocaleDateString('es-BO') : '—')
 
-const ESTADOS: [GiftCardStatus | 'all', string][] = [
+// "Todas" no trae las que vencieron sin pagarse (compras fallidas): el back
+// solo las lista pidiéndolas con `payment_expired` (doc 18 §2.4)
+const ESTADOS: [GiftCardStatusFilter | 'all', string][] = [
   ['all', 'Todas'],
   ['active', 'Activas'],
   ['pending_payment', 'Esperando el pago'],
   ['voided', 'Anuladas'],
-  ['cancelled', 'Descartadas']
+  ['cancelled', 'Descartadas'],
+  ['payment_expired', 'Vencidas sin pagar']
 ]
 
 const GiftCardsTable = () => {
@@ -68,7 +71,7 @@ const GiftCardsTable = () => {
 
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
-  const [estado, setEstado] = useState<GiftCardStatus | 'all'>('all')
+  const [estado, setEstado] = useState<GiftCardStatusFilter | 'all'>('all')
   const [canal, setCanal] = useState<'all' | 'in_store' | 'online'>('all')
   const [typeId, setTypeId] = useState<number | 'all'>('all')
   const [busqueda, setBusqueda] = useState('')
@@ -234,7 +237,7 @@ const GiftCardsTable = () => {
             label='Estado'
             value={estado}
             onChange={e => {
-              setEstado(e.target.value as GiftCardStatus | 'all')
+              setEstado(e.target.value as GiftCardStatusFilter | 'all')
               setPage(1)
             }}
             className='max-sm:is-full sm:is-[190px]'
@@ -448,11 +451,7 @@ const GiftCardsTable = () => {
 
       <GiftCardTypesDialog open={viendoTipos} onClose={() => setViendoTipos(false)} />
 
-      <GiftCardSettingsDialog
-        open={configurando}
-        onClose={() => setConfigurando(false)}
-        showMessage={showMessage}
-      />
+      <GiftCardSettingsDialog open={configurando} onClose={() => setConfigurando(false)} showMessage={showMessage} />
 
       <FixGiftCardContactDialog
         giftCard={corrigiendo?.giftCard ?? null}

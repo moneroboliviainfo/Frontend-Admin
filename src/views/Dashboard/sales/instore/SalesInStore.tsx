@@ -64,6 +64,7 @@ import type {
 } from '@/types/api/sales'
 import type { Variant, VariantSize } from '@/types/api/variants'
 import { useGiftCardLookup } from '@/hooks/useGiftCards'
+import { GIFT_CARD_LINK, pareceEnlaceDeGiftCard } from '@/utils/giftCardLink'
 import type { GiftCard } from '@/types/api/giftCards'
 import ProductCatalog from './components/ProductCatalog'
 import ShoppingCart from './components/ShoppingCart'
@@ -314,11 +315,13 @@ const PointOfSale: React.FC = () => {
             ? 'Esa gift card está vencida.'
             : encontrada.status === 'voided'
               ? 'Esa gift card está anulada.'
-              : encontrada.status === 'pending_payment'
-                ? 'Esa gift card todavía no se pagó.'
-                : Number(encontrada.available) <= 0
-                  ? 'Esa gift card no tiene saldo.'
-                  : 'Esa gift card no se puede usar.'
+              : encontrada.status === 'pending_payment' && encontrada.paymentExpired
+                ? 'Esa gift card venció sin pagarse: no vale nada.'
+                : encontrada.status === 'pending_payment'
+                  ? 'Esa gift card todavía no se pagó.'
+                  : Number(encontrada.available) <= 0
+                    ? 'Esa gift card no tiene saldo.'
+                    : 'Esa gift card no se puede usar.'
         )
 
         return
@@ -331,6 +334,23 @@ const PointOfSale: React.FC = () => {
     }
   }
 
+  // Enter en el buscador (el lector lo manda al terminar de leer). Solo hace
+  // algo si lo leido es el enlace de una gift card; las prendas se siguen
+  // buscando solas mientras se escribe
+  const procesarBusqueda = (texto: string) => {
+    const leido = texto.trim()
+
+    if (!GIFT_CARD_LINK.test(leido)) return
+
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current)
+    }
+
+    skipDebounceRef.current = true
+    setSearchTerm('')
+    escanearGiftCard(leido)
+  }
+
   useEffect(() => {
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current)
@@ -338,15 +358,20 @@ const PointOfSale: React.FC = () => {
 
     // El lector tambien lee el QR de una gift card, que lleva su ENLACE. Eso
     // no es una prenda: no hay que buscarlo en el catalogo sino preguntar por
-    // la tarjeta y dejarla lista para el cobro
-    if (searchTerm.includes('/gift-cards/v/')) {
-      const leido = searchTerm.trim()
+    // la tarjeta y dejarla lista para el cobro. No se procesa tecla por tecla
+    // (se mandaria el enlace a medias): se espera el Enter del lector
+    // (`procesarBusqueda`). Por si el lector no manda Enter, se procesa igual
+    // cuando deja de escribir un momento
+    if (pareceEnlaceDeGiftCard(searchTerm)) {
+      if (GIFT_CARD_LINK.test(searchTerm.trim())) {
+        debounceTimerRef.current = setTimeout(() => procesarBusqueda(searchTerm), 400)
+      }
 
-      skipDebounceRef.current = true
-      setSearchTerm('')
-      escanearGiftCard(leido)
-
-      return
+      return () => {
+        if (debounceTimerRef.current) {
+          clearTimeout(debounceTimerRef.current)
+        }
+      }
     }
 
     // Detectar formato QR: <qr>123</qr> y buscar inmediatamente
@@ -1157,9 +1182,7 @@ const PointOfSale: React.FC = () => {
     // queda pendiente y, si nadie la cobra, la edición se deshace sola al
     // vencer. Para deshacerla ahora está "Cancelar edición"
     if (cobrandoDiferencia) {
-      setErrorMessage(
-        'La corrección quedó pendiente de cobro. Cóbrela o use "Cancelar edición" para deshacerla.'
-      )
+      setErrorMessage('La corrección quedó pendiente de cobro. Cóbrela o use "Cancelar edición" para deshacerla.')
     }
 
     setShowPaymentDialog(false)
@@ -1590,6 +1613,7 @@ const PointOfSale: React.FC = () => {
             <ProductCatalog
               searchTerm={searchTerm}
               onSearchChange={setSearchTerm}
+              onSearchSubmit={procesarBusqueda}
               cartItemsCount={cartItems.length}
               activeStepIndex={activeStepIndex}
               steps={steps}
@@ -1652,7 +1676,6 @@ const PointOfSale: React.FC = () => {
         onCancelOrder={() => setShowCancelDialog(true)}
         isEditingOrder={isEditingOrder && !cobrandoDiferencia}
         montoACobrar={cobrandoDiferencia ? Number(aCobrar ?? 0) : null}
-
         onCobroCombinado={isEditingOrder && !cobrandoDiferencia ? undefined : cobrarCombinado}
         codigoGiftCardEscaneado={giftCardEscaneada?.texto ?? null}
         onCancelEdit={cancelarEdicion}
@@ -1694,9 +1717,7 @@ const PointOfSale: React.FC = () => {
         <DialogTitle>Gastos y retiros</DialogTitle>
         <DialogContent>
           <Box sx={{ pt: 2 }}>
-            {dailyCashData && (
-              <CashExpensesPanel dailyCashId={dailyCashData.id} expenses={dailyCashData.expenses} />
-            )}
+            {dailyCashData && <CashExpensesPanel dailyCashId={dailyCashData.id} expenses={dailyCashData.expenses} />}
 
             {dailyCashData?.summary && (
               <Alert severity='info' sx={{ mt: 3 }}>

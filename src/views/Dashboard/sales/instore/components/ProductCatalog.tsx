@@ -48,6 +48,9 @@ const formatDay = (value: string | null) => (value ? new Date(value).toLocaleDat
 interface ProductCatalogProps {
   searchTerm: string
   onSearchChange: (value: string) => void
+
+  // Enter en el buscador: el lector lo manda al terminar de leer un QR
+  onSearchSubmit?: (value: string) => void
   cartItemsCount: number
   activeStepIndex: number
   steps: string[]
@@ -66,6 +69,7 @@ interface ProductCatalogProps {
 const ProductCatalog: React.FC<ProductCatalogProps> = ({
   searchTerm,
   onSearchChange,
+  onSearchSubmit,
   cartItemsCount,
   activeStepIndex,
   steps,
@@ -186,6 +190,9 @@ const ProductCatalog: React.FC<ProductCatalogProps> = ({
           placeholder='Buscar producto...'
           value={searchTerm}
           onChange={e => onSearchChange(e.target.value)}
+          onKeyDown={e => {
+            if (e.key === 'Enter') onSearchSubmit?.((e.target as HTMLInputElement).value)
+          }}
           InputProps={{
             startAdornment: (
               <InputAdornment position='start'>

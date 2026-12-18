@@ -6,6 +6,12 @@
 
 export type GiftCardStatus = 'pending_payment' | 'active' | 'voided' | 'cancelled'
 
+// Para el filtro del listado hay un valor más: `payment_expired` = las que
+// vencieron sin pagarse (doc 18 §2.4, 17/12). Sin filtro el back NO las lista
+// y `pending_payment` son solo las que todavía se pueden pagar. En las
+// respuestas no existe: siguen `pending_payment` con `paymentExpired: true`
+export type GiftCardStatusFilter = GiftCardStatus | 'payment_expired'
+
 import type { OrderFactura } from './sales'
 
 export interface GiftCardRedemption {
@@ -62,8 +68,13 @@ export interface GiftCard {
   canVoid: boolean
   canCancel: boolean
 
-  // Solo mientras espera el pago
+  // Solo mientras espera el pago. `qrExpiresAt` = hasta cuándo vale el último
+  // QR; `paymentExpiresAt` = hasta cuándo se puede pagar (25 min desde que se
+  // creó o desde el último QR, lo que sea más tarde). `paymentExpired: true` =
+  // se pasó ese plazo: ya NO se puede pagar ni generar otro QR (409), hay que
+  // venderla de nuevo (doc 18 §2.4, 17/12). Un pago ya en camino la activa igual
   qrExpiresAt?: string | null
+  paymentExpiresAt?: string | null
   paymentExpired?: boolean | null
 
   branch?: { id: number; name: string }
@@ -169,7 +180,7 @@ export interface GiftCardListParams {
   // completo se busca con lookup
   search?: string
   branchId?: number
-  status?: GiftCardStatus
+  status?: GiftCardStatusFilter
 
   // Solo entre las activas
   validity?: 'valid' | 'expired'

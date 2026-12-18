@@ -113,11 +113,13 @@ const MixedPaymentPanel = ({ porCobrar, isLoading, onCobrar, codigoEscaneado }: 
             ? 'Esa gift card está vencida.'
             : encontrada.status === 'voided'
               ? 'Esa gift card está anulada.'
-              : encontrada.status === 'pending_payment'
-                ? 'Esa gift card todavía no se pagó.'
-                : Number(encontrada.available) <= 0
-                  ? 'Esa gift card no tiene saldo.'
-                  : 'Esa gift card no se puede usar.'
+              : encontrada.status === 'pending_payment' && encontrada.paymentExpired
+                ? 'Esa gift card venció sin pagarse: no vale nada.'
+                : encontrada.status === 'pending_payment'
+                  ? 'Esa gift card todavía no se pagó.'
+                  : Number(encontrada.available) <= 0
+                    ? 'Esa gift card no tiene saldo.'
+                    : 'Esa gift card no se puede usar.'
         )
 
         return
@@ -161,12 +163,7 @@ const MixedPaymentPanel = ({ porCobrar, isLoading, onCobrar, codigoEscaneado }: 
     set(Math.max(0, Math.round((restoAReparter - otros) * 100) / 100).toFixed(2))
   }
 
-  const campo = (
-    etiqueta: string,
-    valor: string,
-    set: (valor: string) => void,
-    ayuda?: string
-  ) => (
+  const campo = (etiqueta: string, valor: string, set: (valor: string) => void, ayuda?: string) => (
     <Box className='flex items-center gap-2'>
       <CustomTextField
         fullWidth
@@ -278,9 +275,7 @@ const MixedPaymentPanel = ({ porCobrar, isLoading, onCobrar, codigoEscaneado }: 
         sx={{ mt: 3 }}
         disabled={isLoading || restante !== 0}
         startIcon={isLoading ? <CircularProgress size={18} color='inherit' /> : <i className='tabler-cash' />}
-        onClick={() =>
-          onCobrar(partes, codigoUsado ? { code: codigoUsado, amount: montoGiftCard } : undefined)
-        }
+        onClick={() => onCobrar(partes, codigoUsado ? { code: codigoUsado, amount: montoGiftCard } : undefined)}
       >
         {isLoading ? 'Registrando...' : 'Cobrar'}
       </Button>

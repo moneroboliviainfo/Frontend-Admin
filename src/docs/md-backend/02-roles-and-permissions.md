@@ -191,7 +191,7 @@ hacer ahora (ya filtradas por rol y sucursal).
 
 | Endpoint | Roles | Nota |
 |---|---|---|
-| `GET /gift-card-types` / `:id` | A, S, M, C | catálogo de tipos (el POS elige uno al vender) |
+| `GET /gift-card-types` / `:id` | A, S, M, C | catálogo de tipos (el POS elige uno al vender, con `?onSale=true&channel=in_store`) |
 | `POST /gift-card-types` / `PATCH /gift-card-types/:id` | A, S | configurar los tipos |
 | `POST /gift-card-types/preview` | A, S | vista previa de la imagen de la tarjeta (no guarda nada) |
 | `POST /gift-cards` | M, C | vender en tienda (caja abierta) |

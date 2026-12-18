@@ -35,7 +35,18 @@ export const useGiftCard = (id: number | null, preguntando = false) => {
     queryKey: ['gift-cards', 'detalle', id],
     queryFn: () => giftCardService.getOne(id!),
     enabled: !!id,
-    refetchInterval: query => (preguntando && query.state.dataUpdateCount < 20 ? 3000 : false)
+
+    // Mientras se pueda pagar (hasta 25 min, doc 18 §2.4) se sigue preguntando
+    // sin tope: el plazo ya pone el límite. El tope queda para la factura
+    refetchInterval: query => {
+      if (!preguntando) return false
+
+      const actual = query.state.data
+
+      if (actual?.status === 'pending_payment' && !actual.paymentExpired) return 3000
+
+      return query.state.dataUpdateCount < 20 ? 3000 : false
+    }
   })
 }
 

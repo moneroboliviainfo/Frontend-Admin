@@ -26,8 +26,19 @@ shape exacto de request/response en Swagger.
 
 ## ¿Qué cambió últimamente?
 
-Lo último: [20-changelog-2026-12.md](20-changelog-2026-12.md) — **1 de
+Lo último: [20-changelog-2026-12.md](20-changelog-2026-12.md) — **16 de
 diciembre**:
+- **La gift card se ve en el chat de WhatsApp**: la página de la tarjeta
+  tiene que poner las etiquetas Open Graph con `sharePreview`, armadas en el
+  servidor. Ver [18-gift-cards.md](18-gift-cards.md) §13.1.
+
+**15 de diciembre**:
+- ⚠️ **Gift cards: celular obligatorio** al vender (sin él → `400`), botón
+  "Enviar por WhatsApp" y tipos **permanentes o de temporada** (el POS pide
+  los tipos con `?onSale=true&channel=in_store`). Ver
+  [18-gift-cards.md](18-gift-cards.md) §10.2 y §13.
+
+**1 de diciembre**:
 - **Gift cards**: venta en tienda y web, uso en tienda como parte del pago,
   anulación con devolución, factura de emisión. Ver
   [18-gift-cards.md](18-gift-cards.md).
@@ -91,7 +102,7 @@ sucursales, facturas), están en [12-changelog-2026-09.md](12-changelog-2026-09.
 | [15-replenishments-and-transfer-stages.md](15-replenishments-and-transfer-stages.md) | Avisos de reposición (la tienda avisa a la bodega, la central lo atiende con una reposición), marca `pendingReplenishmentRequest`, y `stage`/`stageLabel`/`allowedActions` de todos los traslados; vista única recomendada (§6) |
 | [16-central-returns.md](16-central-returns.md) | Devoluciones de una tienda a la bodega principal (`central_return`): crear (depósito o piso), recibir en la central, anular, kardex, `returnsToReceive` |
 | [17-changelog-2026-11.md](17-changelog-2026-11.md) | Qué cambió en noviembre de 2026 (3/11: caja por usuario, cierre automático, conteo obligatorio; 6/11: cierre por medio de pago, "Mis cajas", descuentos por sucursal; 8/11: gastos y retiros de caja; 10/11: fechas y programados de descuentos, editar una venta conserva el precio + `edit-reprice`; 19/11: ventas por despachar, Excel de cajas, buscador de traslados; 24/11: pedidos para un cliente / para la tienda, sin días de apartado), qué rompe y checklist del front |
-| [18-gift-cards.md](18-gift-cards.md) | Gift cards: configuración, venta en tienda (efectivo, datáfono, QR), descartar, buscar y listar, usarla para pagar, anular con devolución, factura de emisión, compra web (QR, tarjeta), "mis gift cards", caja, envío por WhatsApp desde la tienda (§13) |
+| [18-gift-cards.md](18-gift-cards.md) | Gift cards: configuración, venta en tienda (efectivo, datáfono, QR), descartar, buscar y listar, usarla para pagar, anular con devolución, factura de emisión, compra web (QR, tarjeta), "mis gift cards", caja, tipos permanentes o de temporada (§10.2), envío por WhatsApp desde la tienda (§13) |
 | [19-payment-step-and-sale-edits.md](19-payment-step-and-sale-edits.md) | Forma de pago en dos pasos (pagos mixtos: `PUT /orders/:id/payment`, `nextStep`, QR por la parte QR) y edición de ventas que cobra la diferencia (vista previa, réplica, deshacer, vuelta automática, web), listados/Excel/factura |
 | [20-changelog-2026-12.md](20-changelog-2026-12.md) | Qué cambió el 1/12/2026 (gift cards, pagos mixtos, edición que cobra la diferencia), qué rompe y checklist del front |
 

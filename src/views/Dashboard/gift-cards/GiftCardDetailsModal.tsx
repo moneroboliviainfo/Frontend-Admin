@@ -39,8 +39,7 @@ type Props = {
 
 const money = (valor: string | number | null | undefined) => `Bs ${Number(valor ?? 0).toFixed(2)}`
 
-const formatDate = (valor: string | null | undefined) =>
-  valor ? new Date(valor).toLocaleString('es-BO') : '—'
+const formatDate = (valor: string | null | undefined) => (valor ? new Date(valor).toLocaleString('es-BO') : '—')
 
 // `expiresAt` es la medianoche en que deja de valer: el último día válido es
 // el anterior a ese instante
@@ -52,6 +51,11 @@ export const estadoDeLaGiftCard = (
 ): { label: string; color: 'success' | 'warning' | 'error' | 'secondary' } => {
   if (giftCard.status === 'voided') return { label: 'Anulada', color: 'error' }
   if (giftCard.status === 'cancelled') return { label: 'Descartada', color: 'secondary' }
+
+  // Se pasó el plazo para pagarla: compra fallida, hay que venderla de nuevo.
+  // El back no tiene un estado propio para esto (doc 18 §2.4)
+  if (giftCard.status === 'pending_payment' && giftCard.paymentExpired)
+    return { label: 'Venció sin pagar', color: 'secondary' }
   if (giftCard.status === 'pending_payment') return { label: 'Esperando el pago', color: 'warning' }
   if (giftCard.expired) return { label: 'Vencida', color: 'secondary' }
   if (Number(giftCard.available) <= 0) return { label: 'Usada', color: 'secondary' }
@@ -207,8 +211,7 @@ const GiftCardDetailsModal = ({ giftCard: fila, onClose, onVoid, onCancel, onFix
 
         {giftCard.phoneUpdatedAt && (
           <Alert severity='info' sx={{ mb: 4 }}>
-            Celular corregido por {giftCard.phoneUpdatedBy?.name || 'alguien'} el{' '}
-            {formatDate(giftCard.phoneUpdatedAt)}
+            Celular corregido por {giftCard.phoneUpdatedBy?.name || 'alguien'} el {formatDate(giftCard.phoneUpdatedAt)}
             {giftCard.previousPhone ? ` (antes: ${telefonoParaMostrar(giftCard.previousPhone)})` : ''}.
             {giftCard.phoneUpdateNote ? ` “${giftCard.phoneUpdateNote}”` : ''}
           </Alert>
@@ -217,8 +220,7 @@ const GiftCardDetailsModal = ({ giftCard: fila, onClose, onVoid, onCancel, onFix
         {/* El rastro de un correo corregido: quién, cuándo y por qué */}
         {giftCard.emailUpdatedAt && (
           <Alert severity='info' sx={{ mb: 4 }}>
-            Correo corregido por {giftCard.emailUpdatedBy?.name || 'alguien'} el{' '}
-            {formatDate(giftCard.emailUpdatedAt)}
+            Correo corregido por {giftCard.emailUpdatedBy?.name || 'alguien'} el {formatDate(giftCard.emailUpdatedAt)}
             {giftCard.previousEmail ? ` (antes: ${giftCard.previousEmail})` : ''}.
             {giftCard.emailUpdateNote ? ` “${giftCard.emailUpdateNote}”` : ''}
           </Alert>
